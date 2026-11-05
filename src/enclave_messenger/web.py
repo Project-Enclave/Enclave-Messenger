@@ -549,6 +549,11 @@ def identity_generate():
     first_run = not app_core.identity.has_identity()
     data = request.get_json(force=True) or {}
     p = data.get("passphrase", "")
+    if p:
+        from enclave_messenger.core.identity.key_manager import passphrase_problem
+        problem = passphrase_problem(p)
+        if problem:
+            return err(problem, 400)
     if not p:
         return err("passphrase required", 400)
 
