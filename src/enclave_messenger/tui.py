@@ -51,6 +51,12 @@ Command mode (:):
                                       passphrase, creates its identity, and
                                       starts its web UI in the background
     :settings                          view/edit this profile's settings
+    :plugins                            browse installed plugins (t trust,
+                                         e enable/disable, u untrust, s scan)
+    :plugins-scan                        check Downloads/uploads for new
+                                          plugins right now
+    :plugins-add <path>                   stage a local file or folder as
+                                           a plugin candidate for the scanner
     :help  :?                           key reference
 
 Press ? in normal mode for the same help screen.
@@ -61,13 +67,16 @@ import curses
 import getpass
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import time
 
 from enclave_messenger import main as app_core
+from enclave_messenger import paths
 from enclave_messenger.spawn import spawn_web_profile
 from enclave_messenger.core import profiles as _profiles
+from enclave_messenger.core.plugins import scanner as plugin_scanner
 
 REFRESH_INTERVAL = 2.0  # seconds between background polls for new messages/peers
 
@@ -135,6 +144,12 @@ HELP_TEXT = [
     "  :nick <id-prefix> <name>   set a local nickname for a contact",
     "  :status <text>        set your status message (shown to peers)",
     "  :bio <text>           set your bio (shown to peers)",
+    "  :plugins              browse plugins (t trust  e enable/disable",
+    "                        u untrust  s scan — same keys inside the list)",
+    "  :plugins-scan         check Downloads/uploads for new plugins now",
+    "  :plugins-add <path>   stage a local file/folder as a plugin candidate",
+    "  :trust <id-prefix>    trust an untrusted plugin — runs its code",
+    "  :untrust <id-prefix>  revoke trust from a plugin",
     "  :help  :?             this help",
     "",
     "press any key to close",
@@ -226,6 +241,7 @@ class AppState:
         self.profiles: list = []
         self.settings_values: dict = {}
         self.contact_requests: list = []
+        self.plugins: list = []
 
     def open_overlay(self, name: str):
         self.overlay = name
@@ -353,6 +369,16 @@ def parse_command(cmd: str):
         return ("status", cmd[len("status "):].strip())
     if cmd.startswith("bio "):
         return ("bio", cmd[len("bio "):].strip())
+    if cmd == "plugins":
+        return ("plugins", None)
+    if cmd == "plugins-scan":
+        return ("plugins_scan", None)
+    if cmd.startswith("plugins-add "):
+        return ("plugins_add", cmd[len("plugins-add "):].strip())
+    if cmd.startswith("trust "):
+        return ("plugin_trust", cmd[len("trust "):].strip())
+    if cmd.startswith("untrust "):
+        return ("plugin_untrust", cmd[len("untrust "):].strip())
     return ("unknown", cmd)
 
 
@@ -561,6 +587,117 @@ class TUIApp:
                 return req["peer_id"]
         return None
 
+    # ---- plugins ----
+
+    def _load_plugins(self):
+        try:
+            self.state.plugins = app_core.plugin_manager.get_all()
+        except Exception as e:
+            self.state.plugins = []
+            self.state.status = f"could not read plugins: {e}"
+
+    def _resolve_plugin_prefix(self, prefix: str):
+        """Matches a typed-in id prefix against the plugins last loaded by
+        :plugins — run that first if this comes back empty."""
+        prefix = (prefix or "").strip()
+        if not prefix:
+            return None
+        for p in self.state.plugins:
+            if p.get("id", "").startswith(prefix):
+                return p
+        return None
+
+    def _plugins_scan(self):
+        """Same scanner web.py's /api/plugins/scan uses — reads Downloads
+        and the upload staging dir, moves anything valid into plugins_dir(),
+        still untrusted. Run synchronously; a scan is quick and this call
+        only happens on explicit request (opening :plugins, or :plugins-scan)."""
+        self._message("scanning Downloads and uploads for plugins…", pause=0.4)
+        try:
+            result = plugin_scanner.scan()
+        except Exception as e:
+            self.state.status = f"scan error: {e}"
+            return
+        candidates = result.get("candidates", {}).values()
+        moved = sum(1 for c in candidates if c.get("status") == "moved")
+        other = len(result.get("candidates", {})) - moved
+        if moved:
+            app_core.plugin_manager.discover()   # pick up what the scanner just moved in
+        self._load_plugins()
+        if moved or other:
+            self.state.status = f"scan done — {moved} plugin(s) moved in, {other} other finding(s)"
+        else:
+            self.state.status = "scan done — nothing found in Downloads or uploads"
+
+    def _plugins_add(self, path: str):
+        """:plugins-add <path> — stage a local file or folder (anywhere on
+        disk, not just Downloads) for the next scan, by copying it into
+        plugin_incoming_dir(). The original is left untouched; only the
+        staged copy gets moved into plugins_dir() by the scan that follows."""
+        path = (path or "").strip()
+        if not path:
+            self.state.status = "usage: :plugins-add <path to a plugin folder or .zip>"
+            return
+        src = os.path.expanduser(path)
+        if not os.path.exists(src):
+            self.state.status = f"no such file or folder: {src}"
+            return
+        dest_dir = paths.plugin_incoming_dir()
+        paths.make_private_dir(dest_dir)
+        name = os.path.basename(src.rstrip(os.sep))
+        dest = os.path.join(dest_dir, name)
+        try:
+            if os.path.isdir(src):
+                if os.path.exists(dest):
+                    shutil.rmtree(dest)
+                shutil.copytree(src, dest)
+            else:
+                shutil.copy2(src, dest)
+        except OSError as e:
+            self.state.status = f"could not stage {src}: {e}"
+            return
+        self.state.status = f"staged {name} — scanning…"
+        self._plugins_scan()
+
+    def _trust_plugin(self, item: dict):
+        name = item.get("display_name") or item.get("id", "?")
+        confirm = self._prompt_text(f"type trust to trust '{name}' (full computer access)")
+        if (confirm or "").strip().lower() != "trust":
+            self.state.status = "not trusted — confirmation text did not match"
+            return
+        r = app_core.plugin_manager.trust(item["id"]) or {}
+        if r.get("ok") is False:
+            self.state.status = r.get("error", "could not trust plugin")
+        else:
+            self.state.status = f"trusted {name}"
+        self._load_plugins()
+
+    def _untrust_plugin(self, item: dict):
+        app_core.plugin_manager.untrust(item["id"])
+        self.state.status = f"revoked trust for {item.get('display_name') or item.get('id')}"
+        self._load_plugins()
+
+    def _toggle_plugin_enabled(self, item: dict):
+        fn = app_core.plugin_manager.disable if item.get("enabled") else app_core.plugin_manager.enable
+        r = fn(item["id"]) or {}
+        if r.get("ok") is False:
+            self.state.status = r.get("error", "failed")
+        self._load_plugins()
+
+    def _trust_plugin_by_prefix(self, prefix: str):
+        item = self._resolve_plugin_prefix(prefix)
+        if not item:
+            self.state.status = f"no known plugin matching {prefix!r} — run :plugins first"
+            return
+        self._trust_plugin(item)
+
+    def _untrust_plugin_by_prefix(self, prefix: str):
+        item = self._resolve_plugin_prefix(prefix)
+        if not item:
+            self.state.status = f"no known plugin matching {prefix!r} — run :plugins first"
+            return
+        self._untrust_plugin(item)
+
     def _edit_selected_setting(self):
         field = SETTINGS_FIELDS[self.state.overlay_idx]
         key, kind = field["key"], field["kind"]
@@ -702,6 +839,8 @@ class TUIApp:
             self._draw_settings(top, height, width)
         elif name == "requests":
             self._draw_requests(top, height, width)
+        elif name == "plugins":
+            self._draw_plugins(top, height, width)
 
     def _draw_help(self, top, height, width):
         self.scr.addstr(top, 1, " help ", self._c(2) | curses.A_BOLD)
@@ -772,6 +911,32 @@ class TUIApp:
             greeting = req.get("greeting", "")
             label = f" {name}   {truncate(greeting, 40)}" if greeting else f" {name}"
             attr = curses.A_REVERSE if i == self.state.overlay_idx else self._c(0)
+            self.scr.addstr(row, 1, truncate(label, width - 2).ljust(width - 2), attr)
+
+    def _draw_plugins(self, top, height, width):
+        self.scr.addstr(top, 1, " plugins ", self._c(2) | curses.A_BOLD)
+        hint = "t: trust   e: enable/disable   u: untrust   s: scan   Esc: close"
+        self.scr.addstr(top + 1, 2, truncate(hint, width - 3), self._c(2))
+
+        if not self.state.plugins:
+            self.scr.addstr(top + 3, 2, "(no plugins found — press s to scan)", self._c(2))
+            return
+        for i, p in enumerate(self.state.plugins):
+            row = top + 3 + i
+            if row >= top + height:
+                break
+            name = p.get("display_name") or p.get("id", "?")
+            if p.get("builtin"):
+                kind = "builtin"
+            elif p.get("trusted"):
+                kind = "trusted"
+            else:
+                kind = "UNTRUSTED"
+            state_ = "on" if p.get("enabled") else "off"
+            label = f" {name:<24} v{str(p.get('version') or '?'):<8} {kind:<10} {state_}"
+            attr = curses.A_REVERSE if i == self.state.overlay_idx else self._c(0)
+            if kind == "UNTRUSTED" and i != self.state.overlay_idx:
+                attr = self._c(3)   # red — not run yet, matches the web UI's warning
             self.scr.addstr(row, 1, truncate(label, width - 2).ljust(width - 2), attr)
 
     def _draw_list(self, top, left, height, width):
@@ -851,6 +1016,8 @@ class TUIApp:
             length = len(s.profiles)
         elif s.overlay == "requests":
             length = len(s.contact_requests)
+        elif s.overlay == "plugins":
+            length = len(s.plugins)
         else:
             length = len(SETTINGS_FIELDS)
 
@@ -875,6 +1042,14 @@ class TUIApp:
         elif ch == ord("r") and s.overlay == "requests" and s.contact_requests:
             req = s.contact_requests[s.overlay_idx]
             self._reject_contact(req.get("peer_id"))
+        elif ch == ord("s") and s.overlay == "plugins":
+            self._plugins_scan()
+        elif ch == ord("t") and s.overlay == "plugins" and s.plugins:
+            self._trust_plugin(s.plugins[s.overlay_idx])
+        elif ch == ord("u") and s.overlay == "plugins" and s.plugins:
+            self._untrust_plugin(s.plugins[s.overlay_idx])
+        elif ch == ord("e") and s.overlay == "plugins" and s.plugins:
+            self._toggle_plugin_enabled(s.plugins[s.overlay_idx])
 
     def _handle_normal(self, ch):
         s = self.state
@@ -1034,6 +1209,17 @@ class TUIApp:
         elif action == "bio":
             app_core.set_profile_bio(arg)
             s.status = "bio updated"
+        elif action == "plugins":
+            self._load_plugins()
+            s.open_overlay("plugins")
+        elif action == "plugins_scan":
+            self._plugins_scan()
+        elif action == "plugins_add":
+            self._plugins_add(arg)
+        elif action == "plugin_trust":
+            self._trust_plugin_by_prefix(arg)
+        elif action == "plugin_untrust":
+            self._untrust_plugin_by_prefix(arg)
         else:
             s.status = f"unknown command: {cmd}"
 

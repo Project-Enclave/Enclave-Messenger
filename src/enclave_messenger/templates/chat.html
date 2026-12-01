@@ -411,6 +411,25 @@
           code you have read or whose author you trust. Changing a trusted plugin&rsquo;s code
           revokes the trust.
         </div>
+
+        <div class="sub-title">add a plugin</div>
+        <div class="hint">
+          Drop a plugin&rsquo;s folder or <code>.zip</code> in your <strong>Downloads</strong> folder,
+          or upload it below. This tab checks there every time it opens and moves anything valid
+          into place &mdash; it is still untrusted until you trust it below.
+        </div>
+        <div class="prow" style="flex-wrap:wrap;gap:.5rem;">
+          <button class="btn btn-ghost" onclick="startPluginScan()">scan now</button>
+          <button class="btn btn-ghost" onclick="$('plugin-upload-input').click()">upload a plugin file&hellip;</button>
+          <input type="file" id="plugin-upload-input" accept=".zip,.json,.py" style="display:none;"
+                 onchange="uploadPlugin(this.files[0]); this.value='';"/>
+        </div>
+        <div class="status" id="plugin-scan-status"></div>
+        <div id="plugin-scan-results" style="display:flex;flex-direction:column;gap:.5rem;"></div>
+        <div class="status" id="plugin-upload-status"></div>
+
+        <div class="divider"></div>
+        <div class="sub-title">installed</div>
         <div id="plugins-list" style="display:flex;flex-direction:column;gap:.6rem;"></div>
         <div class="status" id="plugins-status"></div>
       </div>
@@ -1075,7 +1094,7 @@ function switchTab(t) {
   if (t === 'identity') loadIdentityTab();
   if (t === 'profiles') loadProfiles();
   if (t === 'network')  loadDht();
-  if (t === 'plugins')  loadPlugins();
+  if (t === 'plugins')  { loadPlugins(); startPluginScan(); }
   if (t === 'sms')      loadSms();
 }
 
@@ -1197,6 +1216,87 @@ function mk(tag, cls, text) {
   if (cls) e.className = cls;
   if (text !== undefined) e.textContent = text;   // textContent: plugin metadata is untrusted
   return e;
+}
+
+// ── Plugin discovery (Downloads / uploads → plugins_dir()) ──────────
+// Kicked off every time the plugins tab opens (see switchTab). Polls
+// while the scanner is running, stops on its own once the tab closes.
+let pluginScanTimer = null;
+
+function startPluginScan() {
+  api('/api/plugins/scan', {}).then(pollPluginScan);
+}
+
+function pollPluginScan() {
+  clearTimeout(pluginScanTimer);
+  const panel = $('spanel-plugins');
+  if (!panel || !panel.classList.contains('active')) return;   // tab closed — stop polling
+  api('/api/plugins/scan/status').then(function(d) {
+    renderScanResults(d);
+    if (!panel.classList.contains('active')) return;
+    if (d.scanning) {
+      pluginScanTimer = setTimeout(pollPluginScan, 900);
+    } else {
+      loadPlugins();   // anything the scanner moved in needs the installed list refreshed
+    }
+  });
+}
+
+function renderScanResults(d) {
+  const box = $('plugin-scan-results');
+  const st = $('plugin-scan-status');
+  if (!box || !st) return;
+  st.textContent = d.scanning ? 'scanning Downloads and uploads for plugins\u2026'
+    : (d.finished ? 'last checked ' + fmtTime(d.finished) : '');
+  st.className = 'status';
+  box.textContent = '';
+  // A plugin the scanner already moved into plugins_dir() shows up in the
+  // installed list below once untrusted — repeating it here would be noise.
+  const interesting = Object.values(d.candidates || {}).filter(function(c) { return c.status !== 'moved'; });
+  interesting.forEach(function(c) { box.appendChild(scanResultCard(c)); });
+}
+
+function scanResultCard(c) {
+  const card = mk('div', 'pcard');
+  const head = mk('div', 'prow');
+  if (c.logo) {
+    const img = document.createElement('img');
+    img.src = c.logo; img.alt = '';
+    img.style.cssText = 'width:28px;height:28px;border-radius:6px;object-fit:cover;flex-shrink:0;';
+    head.appendChild(img);
+  }
+  head.appendChild(mk('div', 'pname', c.display_name || '(unrecognised file)'));
+  card.appendChild(head);
+  const metaBits = [];
+  if (c.version) metaBits.push('v' + c.version);
+  if (c.author) metaBits.push(c.author);
+  if (c.source_path) metaBits.push((c.source_kind === 'zip' ? 'zip: ' : '') + c.source_path);
+  card.appendChild(mk('div', 'pmeta', metaBits.join(' \u00b7 ')));
+  const labels = {
+    conflict: 'skipped \u2014 a built-in plugin already uses this id',
+    already_installed: 'already installed \u2014 see it below to update or re-trust',
+    invalid: 'not a usable plugin',
+    install_failed: 'found it, but could not move it into place',
+  };
+  card.appendChild(mk('div', 'pwarn', (labels[c.status] || c.status) + (c.error ? ': ' + c.error : '')));
+  return card;
+}
+
+async function uploadPlugin(file) {
+  if (!file) return;
+  const st = $('plugin-upload-status');
+  st.textContent = 'uploading\u2026'; st.className = 'status';
+  const body = new FormData();
+  body.append('file', file);
+  try {
+    const r = await fetch('/api/plugins/upload', {method: 'POST', headers: {'X-Enclave-CSRF': CSRF}, body: body});
+    const d = await r.json();
+    if (d.error) { st.textContent = d.error; st.className = 'status err'; return; }
+  } catch (e) {
+    st.textContent = e.message; st.className = 'status err'; return;
+  }
+  st.textContent = 'uploaded \u2014 scanning\u2026'; st.className = 'status ok';
+  startPluginScan();
 }
 
 function pluginCard(p) {
