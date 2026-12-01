@@ -73,6 +73,33 @@ def plugins_dir() -> Path:
     return data_dir() / "plugins"
 
 
+def plugin_incoming_dir() -> Path:
+    """Staging area for plugin files uploaded through the web UI or the TUI.
+    The scanner (core/plugins/scanner.py) is the only thing that reads this
+    directory; it validates and moves whatever belongs here into
+    plugins_dir(), same as it does for a file sitting in Downloads."""
+    return data_dir() / "plugins_incoming"
+
+
+def downloads_dir() -> Path | None:
+    """Best-effort guess at the OS 'Downloads' folder, for the plugin
+    scanner to look in. None if it can't be found, so callers must treat
+    this as optional, not fall back to scanning $HOME.
+
+    Under ENCLAVE_HOME (tests, dev installs) this looks for a 'downloads'
+    folder under the override instead of the real user Downloads folder,
+    so tests never touch a developer's actual files."""
+    h = env_home()
+    d = (h / "downloads") if h else (Path.home() / "Downloads")
+    return d if d.is_dir() else None
+
+
+def plugin_scan_cache_file() -> Path:
+    """Where the plugin scanner writes its progress/results, so the UI can
+    poll it while a scan is still running (see core/plugins/scanner.py)."""
+    return data_dir() / "plugin_scan_cache.json"
+
+
 def registry_file() -> Path:
     return config_dir() / "registry.json"
 

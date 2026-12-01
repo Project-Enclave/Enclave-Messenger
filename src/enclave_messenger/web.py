@@ -38,10 +38,12 @@ except ImportError:
     _SOCK_AVAILABLE = False
 
 from enclave_messenger import main as app_core
+from enclave_messenger import paths as _paths
 from enclave_messenger.core import sms_inbound
 from enclave_messenger.spawn import spawn_web_profile
 from enclave_messenger.core import profiles as _profiles
 from enclave_messenger.core.network.scanner import scan_lan_peers, ENCLAVE_PORT
+from enclave_messenger.core.plugins import scanner as plugin_scanner
 from enclave_messenger.core.plugins.builtin.bluetooth.main import BluetoothUnavailableError
 
 app = Flask(__name__)
@@ -894,6 +896,70 @@ def trust_plugin(plugin_id):
 @app.route("/api/plugins/<plugin_id>/untrust", methods=["POST"])
 def untrust_plugin(plugin_id):
     return jsonify(app_core.plugin_manager.untrust(plugin_id))
+
+
+# ---------------------------------------------------------------------------
+# Plugin discovery (Downloads / uploaded files -> plugins_dir())
+# ---------------------------------------------------------------------------
+# A plugin someone downloaded, or uploaded through the UI below, is not
+# loaded from here. The scanner only ever reads manifest.json as JSON and
+# hashes main.py's bytes - it never imports or executes anything - and a
+# plugin it moves into plugins_dir() is exactly as untrusted as one dropped
+# there by hand: it still has to go through /trust above before it runs.
+
+@app.route("/api/plugins/scan", methods=["POST"])
+def plugins_scan():
+    """Kick off a scan of Downloads + the upload staging dir. Call this
+    every time the plugin tab is opened, per the UI's own refresh-on-open
+    behaviour; it's a no-op (just returns current status) if one is
+    already running."""
+    started = plugin_scanner.scan_async()
+    return jsonify({"ok": True, "started": started, **plugin_scanner.status()})
+
+
+@app.route("/api/plugins/scan/status")
+def plugins_scan_status():
+    """What the plugin tab polls while 'scanning' is true, to fill in
+    name/version/author/logo/location for each candidate as it's found."""
+    result = plugin_scanner.status()
+    # Anything the scanner just moved into plugins_dir() needs PluginManager
+    # to notice it before /api/plugins will list it (untrusted, as always).
+    if not result.get("scanning") and any(
+        c.get("status") == "moved" for c in result.get("candidates", {}).values()
+    ):
+        app_core.plugin_manager.discover()
+    return jsonify(result)
+
+
+_PLUGIN_UPLOAD_MAX_BYTES = 10 * 1024 * 1024  # 10 MB - source code, not a payload
+_PLUGIN_UPLOAD_NAME_RE = re.compile(r'[^A-Za-z0-9._-]')
+
+
+@app.route("/api/plugins/upload", methods=["POST"])
+def plugins_upload():
+    """Stages a file the person picked in the plugin tab (a .zip, or a
+    loose manifest.json / main.py uploaded one at a time) into
+    plugins_incoming/ for the next scan to pick up. This route does not
+    parse or run anything - it just writes bytes to a staging directory
+    that only the scanner ever reads."""
+    f = request.files.get("file")
+    if f is None or not f.filename:
+        return err("file required", 400)
+    name = _PLUGIN_UPLOAD_NAME_RE.sub("_", os.path.basename(f.filename))
+    if not name or name.startswith("."):
+        return err("invalid filename", 400)
+    if not (name.lower().endswith(".zip") or name in ("manifest.json", "main.py")):
+        return err("expected a .zip, or manifest.json / main.py", 400)
+
+    buf = f.stream.read(_PLUGIN_UPLOAD_MAX_BYTES + 1)
+    if len(buf) > _PLUGIN_UPLOAD_MAX_BYTES:
+        return err("file too large (max 10 MB)", 413)
+
+    dest_dir = _paths.plugin_incoming_dir()
+    _paths.make_private_dir(dest_dir)
+    with open(dest_dir / name, "wb") as out:
+        out.write(buf)
+    return jsonify({"ok": True, "staged_as": name})
 
 
 @app.route("/api/messages/<path:chat_id>")
