@@ -57,6 +57,9 @@ Command mode (:):
                                           plugins right now
     :plugins-add <path>                   stage a local file or folder as
                                            a plugin candidate for the scanner
+    :plugins-add-url <url> [ref]           install a plugin straight from a
+                                            git repo URL (internet required)
+    :plugins-update <id-prefix>             re-fetch a git-installed plugin
     :help  :?                           key reference
 
 Press ? in normal mode for the same help screen.
@@ -148,6 +151,8 @@ HELP_TEXT = [
     "                        u untrust  s scan — same keys inside the list)",
     "  :plugins-scan         check Downloads/uploads for new plugins now",
     "  :plugins-add <path>   stage a local file/folder as a plugin candidate",
+    "  :plugins-add-url <url> [ref]  install from a git repo URL (needs internet)",
+    "  :plugins-update <id-prefix>   re-fetch a git-installed plugin's latest code",
     "  :trust <id-prefix>    trust an untrusted plugin — runs its code",
     "  :untrust <id-prefix>  revoke trust from a plugin",
     "  :help  :?             this help",
@@ -375,6 +380,10 @@ def parse_command(cmd: str):
         return ("plugins_scan", None)
     if cmd.startswith("plugins-add "):
         return ("plugins_add", cmd[len("plugins-add "):].strip())
+    if cmd.startswith("plugins-add-url "):
+        return ("plugins_add_url", cmd[len("plugins-add-url "):].strip())
+    if cmd.startswith("plugins-update "):
+        return ("plugins_update", cmd[len("plugins-update "):].strip())
     if cmd.startswith("trust "):
         return ("plugin_trust", cmd[len("trust "):].strip())
     if cmd.startswith("untrust "):
@@ -659,6 +668,50 @@ class TUIApp:
         self.state.status = f"staged {name} — scanning…"
         self._plugins_scan()
 
+    def _plugins_add_url(self, arg: str):
+        """:plugins-add-url <url> [ref] — fetch and install straight from a
+        git repository URL. Requires internet access; see scanner.py's
+        add_from_url() for how github.com vs. a generic git host differ."""
+        parts = (arg or "").split(None, 1)
+        if not parts:
+            self.state.status = "usage: :plugins-add-url <https-git-url> [branch-or-ref]"
+            return
+        url = parts[0]
+        ref = parts[1].strip() if len(parts) > 1 else None
+        self._message(f"fetching {url}…", pause=0.4)
+        try:
+            result = plugin_scanner.add_from_url(url, ref=ref)
+        except Exception as e:
+            self.state.status = f"install error: {e}"
+            return
+        if not result.get("ok"):
+            self.state.status = result.get("error", "could not install from that URL")
+            return
+        app_core.plugin_manager.discover()
+        self._load_plugins()
+        plugin = result.get("plugin", {})
+        self.state.status = (f"installed {plugin.get('display_name') or plugin.get('id')} "
+                              f"— still untrusted, use :trust to run it")
+
+    def _plugins_update_by_prefix(self, prefix: str):
+        item = self._resolve_plugin_prefix(prefix)
+        if not item:
+            self.state.status = f"no known plugin matching {prefix!r} — run :plugins first"
+            return
+        self._message(f"checking for an update to {item.get('display_name') or item['id']}…", pause=0.4)
+        try:
+            result = plugin_scanner.update_plugin(item["id"])
+        except Exception as e:
+            self.state.status = f"update error: {e}"
+            return
+        if not result.get("ok"):
+            self.state.status = result.get("error", "could not update this plugin")
+            return
+        app_core.plugin_manager.discover()
+        self._load_plugins()
+        self.state.status = (f"updated to v{result.get('version', '?')} "
+                              f"— now untrusted again, use :trust to re-run it")
+
     def _trust_plugin(self, item: dict):
         name = item.get("display_name") or item.get("id", "?")
         confirm = self._prompt_text(f"type trust to trust '{name}' (full computer access)")
@@ -915,7 +968,7 @@ class TUIApp:
 
     def _draw_plugins(self, top, height, width):
         self.scr.addstr(top, 1, " plugins ", self._c(2) | curses.A_BOLD)
-        hint = "t: trust   e: enable/disable   u: untrust   s: scan   Esc: close"
+        hint = "t: trust   e: enable/disable   u: untrust   s: scan   U: update   Esc: close"
         self.scr.addstr(top + 1, 2, truncate(hint, width - 3), self._c(2))
 
         if not self.state.plugins:
@@ -1050,6 +1103,8 @@ class TUIApp:
             self._untrust_plugin(s.plugins[s.overlay_idx])
         elif ch == ord("e") and s.overlay == "plugins" and s.plugins:
             self._toggle_plugin_enabled(s.plugins[s.overlay_idx])
+        elif ch == ord("U") and s.overlay == "plugins" and s.plugins:
+            self._plugins_update_by_prefix(s.plugins[s.overlay_idx].get("id", ""))
 
     def _handle_normal(self, ch):
         s = self.state
@@ -1216,6 +1271,10 @@ class TUIApp:
             self._plugins_scan()
         elif action == "plugins_add":
             self._plugins_add(arg)
+        elif action == "plugins_add_url":
+            self._plugins_add_url(arg)
+        elif action == "plugins_update":
+            self._plugins_update_by_prefix(arg)
         elif action == "plugin_trust":
             self._trust_plugin_by_prefix(arg)
         elif action == "plugin_untrust":

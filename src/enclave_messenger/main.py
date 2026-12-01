@@ -26,6 +26,7 @@ import datetime
 import json
 import os
 import re
+import stat
 import sys
 import signal
 import threading
@@ -98,6 +99,101 @@ _node_lock = threading.Lock()
 # Bluetooth plugin instance — created once, listener started in start_node().
 _bt: BluetoothPlugin | None = None
 _bt_lock = threading.Lock()
+
+
+# ---------------------------------------------------------------------------
+# Self-check — runs once, automatically, every time this module is loaded
+# ---------------------------------------------------------------------------
+# Catches the kind of thing that otherwise surfaces later as a confusing
+# error deep in some unrelated call: a missing dependency, a data directory
+# with the wrong permissions, an active profile with no registry entry, two
+# plugins silently claiming the same id. This is diagnostic, not a gate —
+# it logs what it finds (to the already-initialised `log`) and the app
+# keeps starting regardless, because refusing to start over something
+# fixable (and probably pre-existing) is worse than running with a warning
+# on screen. web.py/tui.py can read SELF_CHECK_RESULT, or call
+# run_self_check() again by hand, without needing a restart.
+
+def _check_permissions(path, expected_mode: int, label: str, warnings: list) -> None:
+    """POSIX only — st_mode bits aren't meaningful the same way on Windows."""
+    if os.name == "nt" or not path or not os.path.exists(path):
+        return
+    try:
+        actual = stat.S_IMODE(os.stat(path).st_mode)
+    except OSError:
+        return
+    if actual & ~expected_mode:
+        warnings.append(
+            f"{label} ({path}) is {oct(actual)}, more permissive than {oct(expected_mode)} "
+            f"— other local accounts on this machine may be able to read it"
+        )
+
+
+def run_self_check() -> dict:
+    """Returns {"ok": bool, "warnings": [...]}. See module note above."""
+    warnings: list = []
+
+    if sys.version_info < (3, 10):
+        warnings.append(
+            f"running on Python {sys.version.split()[0]}; this codebase needs 3.10+ "
+            f"(the 'X | None' type hints used throughout require it)"
+        )
+
+    try:
+        import cryptography  # noqa: F401
+    except ImportError:
+        warnings.append("the 'cryptography' package is not importable — "
+                         "identity, crypto, and backup/restore will fail")
+
+    _check_permissions(_paths.config_dir(), 0o700, "config directory", warnings)
+    _check_permissions(_paths.data_dir(), 0o700, "data directory", warnings)
+    _check_permissions(_paths.plugins_dir(), 0o700, "plugins directory", warnings)
+
+    try:
+        profile_data_dir = _profiles.get_profile_data_dir(_active_profile)
+        _check_permissions(profile_data_dir, 0o700, f"profile '{_active_profile}' directory", warnings)
+        _check_permissions(os.path.join(profile_data_dir, "identity"), 0o700, "identity directory", warnings)
+        for attr in ("ed25519_file", "x25519_file", "crypto_salt_file"):
+            _check_permissions(getattr(identity, attr, None), 0o600, attr, warnings)
+    except Exception as e:
+        warnings.append(f"could not check profile/identity directory permissions: {e}")
+
+    try:
+        if _profiles.get_profile(_active_profile) is None:
+            warnings.append(f"active profile '{_active_profile}' has no registry entry "
+                             f"— it may not show up in :profiles or the Profiles tab")
+    except Exception as e:
+        warnings.append(f"could not verify the active profile's registry entry: {e}")
+
+    try:
+        seen_ids = set()
+        for p in plugin_manager.get_all():
+            pid = p.get("id")
+            if pid in seen_ids:
+                warnings.append(f"two plugins are both registered as '{pid}' "
+                                 f"— only one will actually be reachable")
+            seen_ids.add(pid)
+    except Exception as e:
+        warnings.append(f"plugin discovery did not complete cleanly: {e}")
+
+    result = {"ok": not warnings, "warnings": warnings}
+    for w in warnings:
+        log.warning(f"[self-check] {w}")
+    log.info("[self-check] passed" if result["ok"]
+              else f"[self-check] found {len(warnings)} issue(s), see above")
+    return result
+
+
+try:
+    SELF_CHECK_RESULT = run_self_check()
+except Exception as _self_check_error:
+    # The self-check itself failing is still not a reason to refuse to
+    # start — log it exactly like any other finding and move on.
+    try:
+        log.warning(f"[self-check] self-check crashed: {_self_check_error}")
+    except Exception:
+        pass
+    SELF_CHECK_RESULT = {"ok": False, "warnings": [f"self-check crashed: {_self_check_error}"]}
 
 
 # ---------------------------------------------------------------------------

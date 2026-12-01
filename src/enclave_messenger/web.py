@@ -962,6 +962,36 @@ def plugins_upload():
     return jsonify({"ok": True, "staged_as": name})
 
 
+@app.route("/api/plugins/add-url", methods=["POST"])
+def plugins_add_url():
+    """Install a plugin straight from a git repository URL (internet
+    required). Same trust model as everything else in this file: the
+    result still needs an explicit /trust before any of its code runs."""
+    data = request.get_json(force=True) or {}
+    url = str(data.get("url", "")).strip()
+    ref = (data.get("ref") or "").strip() or None
+    if not url:
+        return err("url required", 400)
+    result = plugin_scanner.add_from_url(url, ref=ref)
+    if not result.get("ok"):
+        return err(result.get("error", "could not install from that URL"), 502)
+    app_core.plugin_manager.discover()
+    return jsonify(result)
+
+
+@app.route("/api/plugins/<plugin_id>/update", methods=["POST"])
+def plugins_update(plugin_id):
+    """Re-fetch a plugin from the source it was installed from (git URL
+    installs only — see scanner.py's install sidecar) and replace it in
+    place. Trust is sha256-pinned to main.py, so this always comes back
+    untrusted afterwards, same as editing the file by hand would."""
+    result = plugin_scanner.update_plugin(plugin_id)
+    if not result.get("ok"):
+        return err(result.get("error", "could not update this plugin"), 502)
+    app_core.plugin_manager.discover()
+    return jsonify(result)
+
+
 @app.route("/api/messages/<path:chat_id>")
 def get_messages_decrypted(chat_id):
     # This is the route the frontend actually calls (refreshMessages() in

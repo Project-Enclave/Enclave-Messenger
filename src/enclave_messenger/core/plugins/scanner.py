@@ -39,14 +39,32 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
+import subprocess
+import tempfile
 import threading
+import urllib.error
+import urllib.request
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from enclave_messenger import paths
 from enclave_messenger.core.plugins.manager import BUILTIN_DIR
+
+# Sidecar file written INTO an installed plugin's own folder, recording
+# where it came from so :plugins-update / "update" in the UI knows how to
+# re-fetch it. Starts with "." so _scan_root() (which skips dotfiles)
+# never mistakes it for a plugin candidate if it ever ended up somewhere
+# scanned. Never read as, or confused with, the plugin's own manifest.json.
+_INSTALL_SIDECAR = ".enclave_install.json"
+
+_GIT_URL_RE = re.compile(r'^https://[A-Za-z0-9.-]+/.+')
+_DOWNLOAD_CHUNK = 65536
+_MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024   # same ceiling as a local zip candidate
+_FETCH_TIMEOUT = 20   # seconds — a plugin repo is small; don't hang the UI on a slow host
 
 REQUIRED_MANIFEST_KEYS = {"id", "display_name", "description", "version"}
 
@@ -333,6 +351,203 @@ def _install(info: dict) -> dict:
     info["source_path"] = str(dest)
     info["already_installed"] = True
     return info
+
+
+# ---------------------------------------------------------------------------
+# Installing from a git repository URL (internet required)
+# ---------------------------------------------------------------------------
+# Same validation and trust model as a local candidate — the manifest is
+# only ever parsed as JSON, main.py is hashed but never executed or even
+# decoded, and the result still needs an explicit /trust (or the TUI's
+# "type trust to confirm") before it runs. A github.com URL is fetched as
+# a plain HTTPS zip download (codeload.github.com) — no git needed.
+# Anything else falls back to `git clone --depth 1`, if git is installed.
+
+def _is_github_url(parts) -> bool:
+    return parts.netloc.lower() in ("github.com", "www.github.com")
+
+
+def _github_owner_repo(parts):
+    segments = [s for s in parts.path.split("/") if s]
+    if len(segments) < 2:
+        return None
+    owner, repo = segments[0], segments[1]
+    if repo.endswith(".git"):
+        repo = repo[:-4]
+    return owner, repo
+
+
+def _github_default_branch(owner: str, repo: str) -> str:
+    req = urllib.request.Request(f"https://api.github.com/repos/{owner}/{repo}",
+                                  headers={"User-Agent": "enclave-messenger-plugin-installer"})
+    with urllib.request.urlopen(req, timeout=_FETCH_TIMEOUT) as resp:
+        data = json.loads(resp.read(1 << 20))
+    branch = data.get("default_branch")
+    if not isinstance(branch, str) or not branch:
+        raise ValueError("could not determine the repository's default branch")
+    return branch
+
+
+def _download_to_file(url: str, dest: Path) -> None:
+    req = urllib.request.Request(url, headers={"User-Agent": "enclave-messenger-plugin-installer"})
+    with urllib.request.urlopen(req, timeout=_FETCH_TIMEOUT) as resp:
+        total = 0
+        with open(dest, "wb") as f:
+            while True:
+                chunk = resp.read(_DOWNLOAD_CHUNK)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > _MAX_DOWNLOAD_BYTES:
+                    raise ValueError("download exceeds the 25 MB limit for a plugin")
+                f.write(chunk)
+
+
+def _write_install_sidecar(plugin_dir: Path, source: dict) -> None:
+    try:
+        with open(plugin_dir / _INSTALL_SIDECAR, "w", encoding="utf-8") as f:
+            json.dump(source, f, indent=2)
+    except OSError:
+        pass   # no sidecar just means "no known update source" later — not fatal
+
+
+def _read_install_sidecar(plugin_dir: Path):
+    try:
+        with open(plugin_dir / _INSTALL_SIDECAR, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def add_from_url(url: str, ref: str = None) -> dict:
+    """Fetch and install a plugin from a git repository URL. Requires
+    internet access. Returns {"ok": True, "plugin": info} or
+    {"ok": False, "error": "..."}."""
+    url = (url or "").strip()
+    if not _GIT_URL_RE.match(url):
+        return {"ok": False, "error": "expected an https:// git repository URL"}
+    parts = urlsplit(url)
+    if parts.scheme != "https":
+        return {"ok": False, "error": "only https:// URLs are accepted"}
+
+    tmp_root = Path(tempfile.mkdtemp(prefix="enclave-plugin-fetch-"))
+    try:
+        if _is_github_url(parts):
+            owner_repo = _github_owner_repo(parts)
+            if not owner_repo:
+                return {"ok": False, "error": "that doesn't look like a github.com/<owner>/<repo> URL"}
+            owner, repo = owner_repo
+            try:
+                branch = ref or _github_default_branch(owner, repo)
+                zip_path = tmp_root / "download.zip"
+                _download_to_file(f"https://codeload.github.com/{owner}/{repo}/zip/refs/heads/{branch}", zip_path)
+            except (urllib.error.URLError, urllib.error.HTTPError, ValueError, OSError) as e:
+                return {"ok": False, "error": f"could not download from GitHub: {e}"}
+            info = _candidate_from_zip(zip_path)
+            source = {"type": "git", "url": f"https://github.com/{owner}/{repo}", "ref": branch}
+        else:
+            git_bin = shutil.which("git")
+            if not git_bin:
+                return {"ok": False, "error": "git is not installed, and this isn't a github.com "
+                                              "URL — install git, or use a github.com link instead"}
+            clone_dir = tmp_root / "clone"
+            cmd = [git_bin, "clone", "--depth", "1"] + (["--branch", ref] if ref else []) + [url, str(clone_dir)]
+            try:
+                subprocess.run(cmd, check=True, capture_output=True, timeout=120)
+            except subprocess.CalledProcessError as e:
+                detail = (e.stderr or b"").decode("utf-8", "replace")[:300]
+                return {"ok": False, "error": f"git clone failed: {detail or e}"}
+            except subprocess.TimeoutExpired:
+                return {"ok": False, "error": "git clone timed out"}
+            info = _candidate_from_folder(clone_dir)
+            source = {"type": "git", "url": url, "ref": ref or "HEAD"}
+
+        if info is None:
+            return {"ok": False, "error": "no manifest.json + main.py found there (checked the "
+                                          "repo root and one folder down)"}
+        if info["status"] == "invalid":
+            return {"ok": False, "error": info.get("error") or "invalid plugin"}
+        if info["status"] == "conflict":
+            return {"ok": False, "error": "a built-in plugin already uses this id"}
+        if info["already_installed"] and not info["update_available"]:
+            return {"ok": False, "error": f"{info['id']} is already installed at this version"}
+
+        info = _install(info)
+        if info["status"] != "moved":
+            return {"ok": False, "error": info.get("error") or "could not install the plugin"}
+
+        source["installed_at"] = datetime.now(timezone.utc).isoformat()
+        _write_install_sidecar(Path(info["source_path"]), source)
+        return {"ok": True, "plugin": info}
+    finally:
+        shutil.rmtree(tmp_root, ignore_errors=True)
+
+
+def update_plugin(plugin_id: str) -> dict:
+    """Re-fetch an installed plugin from the source recorded at install
+    time (see add_from_url) and replace it in place. A plugin's trust is
+    pinned to main.py's sha256 (see manager.py), so a changed main.py
+    automatically reverts to untrusted — same as editing the file by hand."""
+    plugin_dir = paths.plugins_dir() / plugin_id
+    source = _read_install_sidecar(plugin_dir)
+    if not source or source.get("type") != "git":
+        return {"ok": False, "error": "no known update source for this plugin (only plugins "
+                                      "installed from a git URL can auto-update)"}
+
+    tmp_root = Path(tempfile.mkdtemp(prefix="enclave-plugin-update-"))
+    try:
+        url, ref = source.get("url", ""), source.get("ref")
+        parts = urlsplit(url)
+        new_folder = tmp_root / "new"
+        if _is_github_url(parts):
+            owner_repo = _github_owner_repo(parts)
+            if not owner_repo:
+                return {"ok": False, "error": "stored update source is not a usable github.com URL"}
+            owner, repo = owner_repo
+            try:
+                branch = ref or _github_default_branch(owner, repo)
+                zip_path = tmp_root / "download.zip"
+                _download_to_file(f"https://codeload.github.com/{owner}/{repo}/zip/refs/heads/{branch}", zip_path)
+                names = zipfile.ZipFile(zip_path).namelist()
+                tops = sorted({n.split("/")[0] + "/" for n in names if "/" in n})
+                _extract_zip_subtree(zip_path, tops[0] if tops else "", new_folder)
+            except (urllib.error.URLError, urllib.error.HTTPError, ValueError, OSError,
+                    zipfile.BadZipFile, IndexError) as e:
+                return {"ok": False, "error": f"could not fetch update: {e}"}
+        else:
+            git_bin = shutil.which("git")
+            if not git_bin:
+                return {"ok": False, "error": "git is not installed — cannot refetch this plugin"}
+            cmd = [git_bin, "clone", "--depth", "1"]
+            if ref and ref != "HEAD":
+                cmd += ["--branch", ref]
+            cmd += [url, str(new_folder)]
+            try:
+                subprocess.run(cmd, check=True, capture_output=True, timeout=120)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+                return {"ok": False, "error": f"git clone failed: {e}"}
+
+        info = _candidate_from_folder(new_folder)
+        if info is None or info.get("status") == "invalid":
+            return {"ok": False, "error": (info or {}).get("error", "update is not a valid plugin")}
+        if info["id"] != plugin_id:
+            return {"ok": False, "error": f"the source now reports id {info['id']!r} — refusing to "
+                                          f"overwrite {plugin_id!r}; remove and re-add it instead"}
+
+        backup = tmp_root / "old"
+        try:
+            shutil.move(str(plugin_dir), backup)
+            shutil.move(str(new_folder), plugin_dir)
+        except (OSError, shutil.Error) as e:
+            if backup.exists() and not plugin_dir.exists():
+                shutil.move(str(backup), plugin_dir)   # best-effort rollback
+            return {"ok": False, "error": f"could not replace the plugin's files: {e}"}
+
+        source["installed_at"] = datetime.now(timezone.utc).isoformat()
+        _write_install_sidecar(plugin_dir, source)
+        return {"ok": True, "version": info.get("version")}
+    finally:
+        shutil.rmtree(tmp_root, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------
