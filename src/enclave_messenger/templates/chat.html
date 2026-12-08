@@ -5,38 +5,38 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
   <meta name="theme-color" content="#1a1218"/>
   <title>Enclave Messenger</title>
-  <link rel="preconnect" href="https://api.fontshare.com"/>
-  <link href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&f[]=zodiak@400,700&display=swap" rel="stylesheet"/>
   <style>
     /* Colour scheme and fonts carried over unchanged from the previous
        template — the rebuild was about broken wiring, not the palette. */
     :root {
-      --bg:      #fdf5f0;
-      --surface: #fef8f4;
-      --border:  #f0cfc4;
-      --text:    #2a1f2e;
-      --muted:   #6b4f5e;
-      --faint:   #c4a5b0;
-      --primary: #c16c86;
-      --coral:   #f27280;
-      --warm:    #f9b294;
-      --purple:  #6d5c7d;
-      --ok:      #3f9e6d;
-      --font:    'Satoshi', sans-serif;
-      --display: 'Zodiak', serif;
+      --bg:       #f4f5f7;
+      --surface:  #ffffff;
+      --surface2: #eef0f3;
+      --border:   #e1e3e8;
+      --text:     #1c1e21;
+      --muted:    #5c6370;
+      --faint:    #9aa0ac;
+      --primary:  #4c7cf0;
+      --primary2: #3d66d6;
+      --coral:    #e5484d;
+      --ok:       #22ab6b;
+      --queued:   #c89b2c;
+      --font:     system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --display:  system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     }
     [data-theme="dark"] {
-      --bg:      #1a1218;
-      --surface: #221620;
-      --border:  #4a3348;
-      --text:    #f5dde5;
-      --muted:   #d4a8ba;
-      --faint:   #8a6678;
-      --primary: #f27280;
-      --coral:   #f9b294;
-      --warm:    #f9b294;
-      --purple:  #c16c86;
-      --ok:      #6fcf97;
+      --bg:       #0e0f12;
+      --surface:  #17181c;
+      --surface2: #1f2024;
+      --border:   #2a2b30;
+      --text:     #e8e9ed;
+      --muted:    #9a9ea7;
+      --faint:    #686c74;
+      --primary:  #5b8cff;
+      --primary2: #7aa0ff;
+      --coral:    #f2555a;
+      --ok:       #31d07a;
+      --queued:   #e0b83f;
     }
 
     *{box-sizing:border-box;margin:0;padding:0;}
@@ -60,8 +60,9 @@
     .brand span{color:var(--primary);}
     .icon-btn{
       background:none;border:1px solid var(--border);border-radius:8px;
-      padding:.35rem .55rem;font-size:.75rem;color:var(--muted);cursor:pointer;
+      padding:.4rem .55rem;font-size:.75rem;color:var(--muted);cursor:pointer;
       transition:background .15s,color .15s;
+      display:inline-flex;align-items:center;justify-content:center;
     }
     .icon-btn:hover{background:var(--border);color:var(--text);}
 
@@ -76,12 +77,13 @@
     .list{flex:1;overflow-y:auto;padding:.4rem;}
     .row{display:flex;align-items:center;gap:.65rem;padding:.6rem .7rem;
          border-radius:10px;cursor:pointer;transition:background .12s;}
-    .row:hover{background:var(--bg);}
-    .row.active{background:var(--bg);box-shadow:inset 2px 0 0 var(--primary);}
+    .row:hover{background:var(--surface2);}
+    .row.active{background:var(--surface2);box-shadow:inset 3px 0 0 var(--primary);}
     .avatar{
-      width:34px;height:34px;flex-shrink:0;border-radius:9px;background:var(--primary);
-      color:#fff;font-weight:700;font-size:.85rem;
+      width:36px;height:36px;flex-shrink:0;border-radius:50%;background:var(--primary);
+      color:#fff;font-weight:700;font-size:.85rem;letter-spacing:0;
       display:flex;align-items:center;justify-content:center;
+      box-shadow:0 0 0 2px var(--surface);
     }
     .row-main{flex:1;min-width:0;}
     .row-title{font-size:.88rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -89,6 +91,10 @@
     .dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;background:var(--faint);}
     .dot.on{background:var(--ok);}
     .empty{padding:1.4rem .8rem;color:var(--faint);font-size:.8rem;text-align:center;line-height:1.6;}
+    .empty-state{padding:2.2rem 1rem;display:flex;flex-direction:column;align-items:center;
+                 gap:.5rem;color:var(--faint);text-align:center;}
+    .empty-title{font-size:.88rem;font-weight:700;color:var(--muted);}
+    .empty-sub{font-size:.76rem;line-height:1.5;max-width:18rem;}
 
     .side-foot{border-top:1px solid var(--border);padding:.7rem 1rem;}
     .me{display:flex;align-items:center;gap:.6rem;min-width:0;}
@@ -108,12 +114,20 @@
     .panel-sub{font-size:.7rem;color:var(--faint);font-family:ui-monospace,monospace;
                white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
     .msgs{flex:1;overflow-y:auto;padding:1.1rem;display:flex;flex-direction:column;gap:.55rem;}
-    .bubble{max-width:72%;padding:.55rem .8rem;border-radius:14px;font-size:.9rem;
+    .bubble{max-width:72%;padding:.55rem .85rem;border-radius:18px;font-size:.9rem;
             line-height:1.45;word-wrap:break-word;white-space:pre-wrap;}
-    .bubble.them{align-self:flex-start;background:var(--surface);border:1px solid var(--border);
+    .bubble.them{align-self:flex-start;background:var(--surface2);
                  border-bottom-left-radius:5px;}
-    .bubble.me{align-self:flex-end;background:var(--primary);color:#fff;border-bottom-right-radius:5px;}
-    .bubble-meta{font-size:.62rem;opacity:.75;margin-top:.25rem;}
+    .bubble.me{align-self:flex-end;background:var(--primary);color:#fff;
+               border-bottom-right-radius:5px;box-shadow:0 1px 6px rgba(76,124,240,.35);}
+    .bubble-meta{font-size:.62rem;opacity:.75;margin-top:.25rem;display:flex;
+                 align-items:center;gap:.25rem;justify-content:flex-end;}
+    .bubble.them .bubble-meta{justify-content:flex-start;}
+    .bubble.grouped{margin-top:-.3rem;}
+    .tick{display:inline-flex;align-items:center;}
+    .tick svg{width:13px;height:13px;}
+    .tick.queued svg{color:var(--queued);}
+    .tick.delivered svg,.tick.relayed svg{color:currentColor;opacity:.85;}
     .bubble.failed{background:transparent;color:var(--text);border:1px dashed var(--coral);}
     .bubble.failed .bubble-meta{opacity:1;color:var(--coral);}
     .retry{font-weight:700;text-decoration:underline;cursor:pointer;background:none;border:none;
@@ -136,11 +150,13 @@
     .bubble-author{font-size:.68rem;font-weight:700;color:var(--primary);margin-bottom:.15rem;}
     .composer{display:flex;gap:.6rem;padding:.8rem 1rem;border-top:1px solid var(--border);
               background:var(--surface);}
-    .composer input{flex:1;background:var(--bg);border:1px solid var(--border);border-radius:10px;
-                    padding:.65rem .9rem;font-size:.9rem;outline:none;}
-    .composer input:focus{border-color:var(--primary);}
+    .composer textarea{flex:1;background:var(--bg);border:1px solid var(--border);border-radius:18px;
+                    padding:.65rem .9rem;font-size:.9rem;outline:none;resize:none;
+                    font-family:inherit;line-height:1.4;max-height:7.5em;overflow-y:auto;}
+    .composer textarea:focus{border-color:var(--primary);}
     .send{background:var(--primary);color:#fff;border:none;border-radius:10px;
-          padding:.65rem 1.1rem;font-weight:700;font-size:.9rem;cursor:pointer;}
+          padding:.65rem 1.1rem;font-weight:700;font-size:.9rem;cursor:pointer;
+          display:flex;align-items:center;justify-content:center;}
     .send:disabled{opacity:.5;cursor:not-allowed;}
     .placeholder{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
                  gap:.4rem;color:var(--faint);text-align:center;padding:1rem;}
@@ -152,6 +168,16 @@
     .backdrop.hidden{display:none;}
     .modal{background:var(--surface);border:1px solid var(--border);border-radius:16px;
            width:min(560px,100%);max-height:88vh;display:flex;flex-direction:column;overflow:hidden;}
+    /* Entrance animation only for modals opened via openModal()/closeModal()
+       (new-chat, sms-pair, settings) — NOT the unlock screen, which toggles
+       its own 'hidden' class directly and would otherwise never get the
+       'enter' class needed to reach opacity:1, leaving it stuck invisible. */
+    #newchat-backdrop .modal, #sms-pair-backdrop .modal, #settings-backdrop .modal {
+      transform:scale(.97);opacity:0;transition:transform .16s ease,opacity .16s ease;
+    }
+    #newchat-backdrop.enter .modal, #sms-pair-backdrop.enter .modal, #settings-backdrop.enter .modal {
+      transform:scale(1);opacity:1;
+    }
     .modal-head{display:flex;align-items:center;justify-content:space-between;
                 padding:1rem 1.2rem;border-bottom:1px solid var(--border);}
     .modal-title{font-family:var(--display);font-size:1.2rem;font-weight:700;}
@@ -321,6 +347,7 @@
       <button class="stab" data-stab="network" onclick="switchTab('network')">network</button>
       <button class="stab" data-stab="plugins" onclick="switchTab('plugins')">plugins</button>
       <button class="stab" data-stab="sms" onclick="switchTab('sms')">sms</button>
+      <button class="stab" data-stab="diagnostics" onclick="switchTab('diagnostics')">diagnostics</button>
     </div>
     <div class="modal-body">
 
@@ -428,6 +455,14 @@
         <div id="plugin-scan-results" style="display:flex;flex-direction:column;gap:.5rem;"></div>
         <div class="status" id="plugin-upload-status"></div>
 
+        <div class="field">
+          <div class="label">or install from a git repository URL (needs internet)</div>
+          <input id="plugin-url-input" class="input" type="text" autocomplete="off" spellcheck="false"
+                 placeholder="https://github.com/someone/their-plugin"/>
+        </div>
+        <button class="btn btn-ghost" onclick="installPluginFromUrl()">install from URL</button>
+        <div class="status" id="plugin-url-status"></div>
+
         <div class="divider"></div>
         <div class="sub-title">installed</div>
         <div id="plugins-list" style="display:flex;flex-direction:column;gap:.6rem;"></div>
@@ -476,6 +511,16 @@
         <div class="status" id="sms-in-status"></div>
       </div>
 
+      <div class="spanel" id="spanel-diagnostics">
+        <div class="hint">
+          Checked once, automatically, the moment this profile's process started &mdash;
+          dependency availability, data directory and identity file permissions, and
+          whether this profile and its plugins are registered cleanly. Informational
+          only; nothing here stops the app from running.
+        </div>
+        <div id="selfcheck-list" style="display:flex;flex-direction:column;gap:.5rem;"></div>
+      </div>
+
       <div class="spanel" id="spanel-network">
         <div class="sub-title">DHT (internet discovery)</div>
         <div class="hint">
@@ -509,8 +554,12 @@
       <div class="brand">project <span>enclave</span></div>
       <div style="display:flex;gap:.35rem;">
         <button class="icon-btn" onclick="toggleTheme()" title="theme">&#9680;</button>
-        <button class="icon-btn" onclick="lockNow()" title="lock now">lock</button>
-        <button class="icon-btn" onclick="openSettings()" title="settings">settings</button>
+        <button class="icon-btn" onclick="lockNow()" title="lock now">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><rect x="5" y="11" width="14" height="9" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M8 11V7a4 4 0 0 1 8 0v4" stroke="currentColor" stroke-width="1.8"/></svg>
+        </button>
+        <button class="icon-btn" onclick="openSettings()" title="settings">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5v2.3M12 18.2v2.3M4.4 7l2 1.15M17.6 15.85l2 1.15M4.4 17l2-1.15M17.6 8.15l2-1.15M2.5 12h2.3M19.2 12h2.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
       </div>
     </div>
 
@@ -551,7 +600,9 @@
         <div class="panel-sub" id="chat-sub"></div>
       </div>
       <button class="icon-btn" id="sms-pair-open" style="display:none;" onclick="openSmsPair()">pair E2E</button>
-      <button class="icon-btn" onclick="refreshMessages()">refresh</button>
+      <button class="icon-btn" onclick="refreshMessages()" title="refresh">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
     </div>
 
     <div class="placeholder" id="placeholder">
@@ -563,9 +614,12 @@
     <div class="msgs" id="msgs" style="display:none;"></div>
 
     <div class="composer" id="composer" style="display:none;">
-      <input id="compose" type="text" placeholder="send a message&hellip;" autocomplete="off"
-             onkeydown="if(event.key==='Enter')sendMessage()"/>
-      <button class="send" id="send-btn" onclick="sendMessage()">send</button>
+      <textarea id="compose" rows="1" placeholder="send a message&hellip;" autocomplete="off"
+                oninput="autoGrowCompose()"
+                onkeydown="onComposeKeydown(event)"></textarea>
+      <button class="send" id="send-btn" onclick="sendMessage()" title="send">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M3 11.5 20.5 4 13 21.5l-2.7-7.3L3 11.5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+      </button>
     </div>
   </main>
 </div>
@@ -583,6 +637,27 @@ let ws = null;
 const $ = id => document.getElementById(id);
 const esc = s => String(s === null || s === undefined ? '' : s)
   .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+
+function emptyState(title, sub) {
+  return '<div class="empty-state">' +
+    '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" style="opacity:.5">' +
+    '<path d="M4 5h16v11H7l-3 3V5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>' +
+    '</svg>' +
+    '<div class="empty-title">' + esc(title) + '</div>' +
+    '<div class="empty-sub">' + sub + '</div>' +
+  '</div>';
+}
+
+// A stable color per id/name, so the same person always gets the same
+// avatar color at a glance — same idea as Discord/Slack avatar colors.
+function avatarColor(seed) {
+  seed = String(seed || '?');
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  const hue = h % 360;
+  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+  return 'hsl(' + hue + 'deg 62% ' + (dark ? '46%' : '52%') + ')';
+}
 
 // ── API helper ──────────────────────────────────────────────────────
 // Every URL below was verified against web.py's real url_map. The old
@@ -619,6 +694,9 @@ function toast(msg, isErr) {
   const t = $('toast');
   t.textContent = msg;
   t.style.borderColor = isErr ? 'var(--coral)' : 'var(--border)';
+  t.style.cursor = 'pointer';
+  t.title = 'dismiss';
+  t.onclick = function(){ clearTimeout(t._h); t.classList.remove('show'); };
   t.classList.add('show');
   clearTimeout(t._h);
   t._h = setTimeout(function(){ t.classList.remove('show'); }, 2600);
@@ -631,6 +709,20 @@ function fmtTime(ts) {
     if (isNaN(d.getTime())) return '';
     return d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
   } catch (e) { return ''; }
+}
+
+// Status ticks for our own outgoing messages — same visual language as
+// WhatsApp/Telegram, honestly mapped to what this protocol actually knows:
+// there is no read receipt, so "delivered" is as far as a double-tick goes.
+const TICK_SINGLE = '<svg viewBox="0 0 16 11" fill="none"><path d="M1 5.5 5 9.5 15 1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const TICK_DOUBLE = '<svg viewBox="0 0 20 11" fill="none"><path d="M1 5.5 5 9.5 15 1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 5.5 10 9.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const TICK_CLOCK  = '<svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.5V8l2.6 1.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+
+function statusTick(status) {
+  if (status === 'delivered') return '<span class="tick delivered">' + TICK_DOUBLE + '</span>';
+  if (status === 'relayed')   return '<span class="tick relayed">' + TICK_SINGLE + '</span>';
+  if (status === 'queued')    return '<span class="tick queued">' + TICK_CLOCK + '</span>';
+  return '';
 }
 
 // ── Theme ───────────────────────────────────────────────────────────
@@ -775,6 +867,7 @@ async function loadIdentity() {
   $('me-name').textContent = name;
   $('me-id').textContent = d.node_id || 'no identity';
   $('me-avatar').textContent = (name[0] || '?').toUpperCase();
+  if (d.node_id) $('me-avatar').style.background = avatarColor(d.node_id);
   const pill = $('node-pill');
   pill.textContent = d.node_running ? 'node online' : 'node offline';
   pill.className = 'node-pill ' + (d.node_running ? 'on' : 'off');
@@ -823,14 +916,15 @@ function renderList() {
 
   if (view === 'peers') {
     if (!peers.length) {
-      el.innerHTML = '<div class="empty">no peers found yet.<br/>peers on your network appear automatically &mdash; or press &ldquo;scan&rdquo;.</div>';
+      el.innerHTML = emptyState('No peers found yet', 'Peers on your network appear automatically — or press &ldquo;scan&rdquo; above.');
       return;
     }
     el.innerHTML = peers.map(function(p){
       const name = p.username || String(p.user_id || '').slice(0, 12);
       const addr = (p.ip || '') + (p.port ? ':' + p.port : '');
       return '<div class="row" onclick="startChatWithPeer(\'' + esc(p.user_id) + '\')">' +
-        '<div class="avatar">' + esc((name[0] || '?').toUpperCase()) + '</div>' +
+        '<div class="avatar" style="background:' + avatarColor(p.user_id) + '">' +
+          esc((name[0] || '?').toUpperCase()) + '</div>' +
         '<div class="row-main">' +
           '<div class="row-title">' + esc(name) + '</div>' +
           '<div class="row-sub">' + esc(addr) + '</div>' +
@@ -842,14 +936,15 @@ function renderList() {
   }
 
   if (!chats.length) {
-    el.innerHTML = '<div class="empty">no chats yet.<br/>start one with &ldquo;+ new chat&rdquo;.</div>';
+    el.innerHTML = emptyState('No chats yet', 'Start one with the &ldquo;+ new chat&rdquo; button below.');
     return;
   }
   el.innerHTML = chats.map(function(c){
     const name = peerName(c.id) || String(c.id).slice(0, 16);
     const active = c.id === currentChat ? ' active' : '';
     return '<div class="row' + active + '" onclick="openChat(\'' + esc(c.id) + '\')">' +
-      '<div class="avatar">' + esc((name[0] || '?').toUpperCase()) + '</div>' +
+      '<div class="avatar" style="background:' + avatarColor(c.id) + '">' +
+        esc((name[0] || '?').toUpperCase()) + '</div>' +
       '<div class="row-main">' +
         '<div class="row-title">' + esc(name) + '</div>' +
         '<div class="row-sub">' + c.count + ' message' + (c.count === 1 ? '' : 's') + '</div>' +
@@ -867,6 +962,7 @@ async function openChat(chatId) {
   $('msgs').style.display = 'flex';
   $('composer').style.display = 'flex';
   $('chat-avatar').textContent = (name[0] || '?').toUpperCase();
+  $('chat-avatar').style.background = avatarColor(chatId);
   $('chat-title').textContent = name;
   $('chat-sub').textContent = chatId;
   await refreshSmsChatStatus();
@@ -953,24 +1049,31 @@ async function refreshMessages() {
   }
   const msgs = d.messages || [];
   if (!msgs.length) {
-    el.innerHTML = '<div class="empty">no messages yet &mdash; say something.</div>';
+    el.innerHTML = emptyState('No messages yet', 'Say something to start the conversation.');
     return;
   }
-  el.innerHTML = msgs.map(function(m){
+  el.innerHTML = msgs.map(function(m, i){
     const mine = m.sender === 'me';
     const who = m.author || m.sender;
-    const author = (!mine && who) ? '<div class="bubble-author">' + esc(who) + '</div>' : '';
+    // Hide the author label on a run of consecutive messages from the
+    // same sender — same convention Discord/Telegram use — so a burst of
+    // messages reads as one block instead of repeating the name each time.
+    const prev = msgs[i - 1];
+    const sameAsPrev = prev && prev.sender === m.sender;
+    const author = (!mine && who && !sameAsPrev) ? '<div class="bubble-author">' + esc(who) + '</div>' : '';
+    const groupedCls = sameAsPrev ? ' grouped' : '';
     const verified = m.verified ? ' &#10003;' : '';
     let meta = esc(fmtTime(m.timestamp)) + verified;
     if (m.sms_e2e) meta += m.verified ? ' · E2E SMS' : ' · encrypted SMS, sender unverified';
     else if (m.via === 'sms') meta += ' · SMS, not E2E';
-    let cls = mine ? 'me' : 'them';
-    if (mine && m.status === 'delivered') meta += ' \u00b7 delivered';
-    else if (mine && m.status === 'relayed') meta += ' \u00b7 handed to a relay, not confirmed yet';
+    let cls = (mine ? 'me' : 'them') + groupedCls;
+    if (mine && m.status === 'relayed') meta += ' \u00b7 handed to a relay, not confirmed yet';
     else if (mine && m.status === 'queued') meta += ' \u00b7 queued on your phone';
-    else if (mine && m.status === 'failed') {
+    if (mine && m.status === 'failed') {
       cls += ' failed';
       meta += ' \u00b7 not delivered <button class="retry" data-ts="' + esc(m.timestamp || '') + '">retry</button>';
+    } else if (mine) {
+      meta += statusTick(m.status);
     }
     return '<div class="bubble ' + cls + '">' +
       author + esc(m.text) +
@@ -980,6 +1083,25 @@ async function refreshMessages() {
   el.scrollTop = el.scrollHeight;
 }
 
+const COMPOSE_MAX_PX = 120;   // matches the ~7.5em max-height in CSS
+
+function autoGrowCompose() {
+  const el = $('compose');
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, COMPOSE_MAX_PX) + 'px';
+}
+
+function onComposeKeydown(ev) {
+  // Enter sends; Shift+Enter (or Ctrl/Cmd+Enter) inserts a newline like
+  // every other chat app's composer. A bare textarea would otherwise
+  // insert a newline on every Enter, which is why this needs its own
+  // handler instead of reusing the old single-line input's behavior.
+  if (ev.key === 'Enter' && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey) {
+    ev.preventDefault();
+    sendMessage();
+  }
+}
+
 async function sendMessage() {
   const input = $('compose');
   const text = input.value.trim();
@@ -987,11 +1109,13 @@ async function sendMessage() {
   const btn = $('send-btn');
   btn.disabled = true;
   input.value = '';
+  autoGrowCompose();   // collapse back to one row immediately, don't wait for the round trip
   const d = await api('/api/message/send', {peer_id: currentChat, plaintext: text});
   btn.disabled = false;
   if (d.error) {
     toast(d.error, true);
     input.value = text;            // don't silently eat what they typed
+    autoGrowCompose();
   } else if (d.ok === false) {
     toast('could not deliver — peer may be offline', true);
   }
@@ -1059,8 +1183,29 @@ async function scanPeers() {
 }
 
 // ── Modals / settings ───────────────────────────────────────────────
-function openModal(n){ $(n + '-backdrop').classList.remove('hidden'); }
-function closeModal(n){ $(n + '-backdrop').classList.add('hidden'); }
+const DISMISSABLE_MODALS = ['newchat', 'sms-pair', 'settings'];   // never the unlock screen
+
+function openModal(n){
+  const el = $(n + '-backdrop');
+  el.classList.remove('hidden');
+  el.classList.remove('enter');
+  void el.offsetWidth;   // force reflow so the next class add actually transitions
+  requestAnimationFrame(function(){ el.classList.add('enter'); });
+}
+function closeModal(n){
+  const el = $(n + '-backdrop');
+  el.classList.add('hidden');
+  el.classList.remove('enter');
+}
+
+document.addEventListener('keydown', function(ev) {
+  if (ev.key !== 'Escape') return;
+  for (let i = 0; i < DISMISSABLE_MODALS.length; i++) {
+    const n = DISMISSABLE_MODALS[i];
+    const el = $(n + '-backdrop');
+    if (el && !el.classList.contains('hidden')) { closeModal(n); return; }
+  }
+});
 
 function openSettings(){ openModal('settings'); switchTab('identity'); }
 
@@ -1096,6 +1241,7 @@ function switchTab(t) {
   if (t === 'network')  loadDht();
   if (t === 'plugins')  { loadPlugins(); startPluginScan(); }
   if (t === 'sms')      loadSms();
+  if (t === 'diagnostics') loadSelfCheck();
 }
 
 async function loadIdentityTab() {
@@ -1299,6 +1445,20 @@ async function uploadPlugin(file) {
   startPluginScan();
 }
 
+async function installPluginFromUrl() {
+  const url = $('plugin-url-input').value.trim();
+  const st = $('plugin-url-status');
+  if (!url) { st.textContent = 'paste a repository URL first'; st.className = 'status err'; return; }
+  st.textContent = 'fetching\u2026'; st.className = 'status';
+  const r = await api('/api/plugins/add-url', {url: url});
+  if (r.error || r.ok === false) { st.textContent = r.error || 'could not install from that URL'; st.className = 'status err'; return; }
+  $('plugin-url-input').value = '';
+  const name = (r.plugin && (r.plugin.display_name || r.plugin.id)) || 'plugin';
+  st.textContent = 'installed ' + name + ' \u2014 still untrusted, trust it below to run it';
+  st.className = 'status ok';
+  loadPlugins();
+}
+
 function pluginCard(p) {
   const c = mk('div', 'pcard');
   c.appendChild(mk('div', 'pname', p.display_name || p.id));
@@ -1308,6 +1468,69 @@ function pluginCard(p) {
   if (p.description) c.appendChild(mk('div', 'hint', p.description));
   const perms = (p.permissions || []).join(', ') || 'none declared';
   c.appendChild(mk('div', 'pmeta', 'asks for: ' + perms));
+
+  const schema = p.schema || [];
+  if (schema.length) {
+    const form = mk('div', 'prow');
+    form.style.cssText = 'flex-direction:column;align-items:stretch;gap:.4rem;';
+    const inputs = {};
+    schema.forEach(function(field) {
+      const wrap = mk('div', 'field');
+      wrap.appendChild(mk('div', 'label', field.label || field.key));
+      let input;
+      if (field.type === 'toggle') {
+        input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = !!(p.settings || {})[field.key];
+        input.style.cssText = 'width:16px;height:16px;accent-color:var(--primary);';
+      } else if (field.type === 'select') {
+        input = document.createElement('select');
+        input.className = 'input';
+        (field.options || []).forEach(function(opt) {
+          const o = document.createElement('option');
+          o.value = opt.value; o.textContent = opt.label || opt.value;
+          input.appendChild(o);
+        });
+        input.value = (p.settings || {})[field.key] ?? field.default ?? '';
+      } else {
+        input = document.createElement('input');
+        input.className = 'input';
+        input.type = field.type === 'password' ? 'password' : (field.type === 'number' ? 'number' : 'text');
+        // Password values are always blanked by the server before they
+        // reach here — leaving this blank on save means "unchanged", it
+        // does NOT clear a previously saved password (see web.py's
+        // /configure route for the other half of this).
+        input.value = field.type === 'password' ? '' : ((p.settings || {})[field.key] ?? field.default ?? '');
+        input.placeholder = field.type === 'password' ? 'unchanged — type to replace' : '';
+      }
+      inputs[field.key] = input;
+      wrap.appendChild(input);
+      if (field.hint) wrap.appendChild(mk('div', 'pmeta', field.hint));
+      form.appendChild(wrap);
+    });
+    const saveBtn = mk('button', 'btn btn-ghost', 'save settings');
+    const saveStatus = mk('div', 'status');
+    saveBtn.onclick = async function() {
+      const settings = {};
+      schema.forEach(function(field) {
+        const el = inputs[field.key];
+        settings[field.key] = field.type === 'toggle' ? el.checked : el.value;
+      });
+      saveStatus.textContent = 'saving\u2026'; saveStatus.className = 'status';
+      const r = await api('/api/plugins/' + encodeURIComponent(p.id) + '/configure', {settings: settings});
+      if (r.error || r.ok === false) {
+        saveStatus.textContent = r.error || (r.needs_trust ? 'trust this plugin first' : 'could not save');
+        saveStatus.className = 'status err';
+        return;
+      }
+      saveStatus.textContent = 'saved'; saveStatus.className = 'status ok';
+      loadPlugins();
+    };
+    form.appendChild(saveBtn);
+    form.appendChild(saveStatus);
+    c.appendChild(form);
+  }
+
   const row = mk('div', 'prow');
 
   if (!p.builtin && !p.trusted) {
@@ -1342,8 +1565,80 @@ function pluginCard(p) {
       row.appendChild(u);
     }
   }
+  if (!p.builtin) {
+    // Both buttons work on any non-builtin plugin; a plugin not installed
+    // from a git URL just gets a clear "no known update source" error back
+    // rather than these being hidden — fewer surprises than a vanishing button.
+    const chk = mk('button', 'btn btn-ghost', 'check for updates');
+    chk.onclick = async function() {
+      const r = await api('/api/plugins/' + encodeURIComponent(p.id) + '/check-update');
+      if (r.error || r.ok === false) { toast(r.error || 'no known update source', true); return; }
+      if (r.update_available === true) toast((p.display_name || p.id) + ': update available (v' + r.latest_version + ')');
+      else if (r.update_available === false) toast((p.display_name || p.id) + ': up to date (v' + r.installed_version + ')');
+      else toast(r.note || 'could not determine — try update directly');
+    };
+    row.appendChild(chk);
+
+    const upd = mk('button', 'btn btn-ghost', 'update');
+    upd.onclick = async function() {
+      if (!confirm('Re-fetch "' + (p.display_name || p.id) + '" from its install source and replace ' +
+                   'it? It will need to be trusted again afterwards.')) return;
+      const r = await api('/api/plugins/' + encodeURIComponent(p.id) + '/update', {});
+      if (r.error || r.ok === false) { toast(r.error || 'update failed', true); return; }
+      toast('updated to v' + (r.version || '?') + ' \u2014 now untrusted, trust it again to run it');
+      loadPlugins();
+    };
+    row.appendChild(upd);
+
+    const rm = mk('button', 'btn btn-ghost', 'remove');
+    rm.onclick = async function() {
+      if (!confirm('Permanently delete "' + (p.display_name || p.id) + '"? This removes its files '
+                   + 'from disk and cannot be undone here.')) return;
+      const r = await api('/api/plugins/' + encodeURIComponent(p.id), {confirm: true}, 'DELETE');
+      if (r.error || r.ok === false) { toast(r.error || 'could not remove this plugin', true); return; }
+      if (r.warning) toast(r.warning, true); else toast('removed ' + (p.display_name || p.id));
+      loadPlugins();
+    };
+    row.appendChild(rm);
+  }
+
+  // The watchdog (security.py) wraps every plugin's lifecycle calls —
+  // builtins included — so this applies regardless of p.builtin.
+  const sec = p.security || {};
+  if (sec.auto_disabled) {
+    c.appendChild(mk('div', 'pwarn', 'auto-disabled: ' + (sec.auto_disable_reason || 'repeated errors or a blocked call') +
+      (sec.auto_disable_ts ? ' (' + fmtTime(sec.auto_disable_ts) + ')' : '') +
+      ' — use enable above to bring it back'));
+  } else if (sec.last_violation) {
+    c.appendChild(mk('div', 'pmeta', 'last issue: ' + sec.last_violation));
+  }
+  const ov = mk('button', 'btn btn-ghost',
+    sec.user_override ? 'auto-disable protection: on (click to turn off)'
+                       : 'auto-disable protection: off (click to turn on)');
+  ov.title = sec.user_override
+    ? 'this plugin will NOT be auto-disabled even if it errors repeatedly or blocks for 30s+'
+    : 'Enclave will auto-disable this plugin if it errors repeatedly or blocks for 30s+';
+  ov.onclick = async function() {
+    const r = await api('/api/plugins/' + encodeURIComponent(p.id) + '/override', {override: !sec.user_override});
+    if (r.error || r.ok === false) { toast(r.error || 'failed', true); return; }
+    loadPlugins();
+  };
+  c.appendChild(ov);
+
   c.appendChild(row);
   return c;
+}
+
+async function loadSelfCheck() {
+  const box = $('selfcheck-list');
+  const d = await api('/api/selfcheck');
+  box.textContent = '';
+  const warnings = (d && d.warnings) || [];
+  if (!warnings.length) {
+    box.appendChild(mk('div', 'status ok', 'no issues found at startup'));
+    return;
+  }
+  warnings.forEach(function(w) { box.appendChild(mk('div', 'pwarn', w)); });
 }
 
 async function renderBanners() {
@@ -1360,6 +1655,19 @@ async function renderBanners() {
     if (lan.code) b.appendChild(mk('b', 'mono', lan.code));
     box.appendChild(b);
   }
+  const sc = await api('/api/selfcheck');
+  if (sc && sc.ok === false) {
+    const n = (sc.warnings || []).length;
+    const b = mk('div', 'banner warn');
+    b.appendChild(mk('b', '', 'Self-check found ' + n + ' issue' + (n === 1 ? '' : 's') + '. '));
+    b.appendChild(document.createTextNode('Nothing is broken, but worth a look.'));
+    b.appendChild(document.createElement('br'));
+    const btn = mk('button', 'btn btn-ghost', 'see details');
+    btn.onclick = function() { openSettings(); switchTab('diagnostics'); };
+    b.appendChild(btn);
+    box.appendChild(b);
+  }
+
   let done = false;
   try { done = localStorage.getItem(backupKey()) === '1'; } catch (e) {}
   const id = await api('/api/identity');

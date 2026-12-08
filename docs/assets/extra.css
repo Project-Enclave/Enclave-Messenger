@@ -1,0 +1,621 @@
+@font-face {
+  font-family: "OpenDyslexic";
+  src: url("fonts/OpenDyslexic-Regular.otf") format("opentype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "OpenDyslexic";
+  src: url("fonts/OpenDyslexic-Bold.otf") format("opentype");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "OpenDyslexic";
+  src: url("fonts/OpenDyslexic-Italic.otf") format("opentype");
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "OpenDyslexic";
+  src: url("fonts/OpenDyslexic-BoldItalic.otf") format("opentype");
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+}
+
+:root {
+  --enclave-bg: #fdf5f0;
+  --enclave-surface: #fef8f4;
+  --enclave-border: #f0cfc4;
+  --enclave-text: #2a1f2e;
+  --enclave-muted: #6b4f5e;
+  --enclave-faint: #c4a5b0;
+  --enclave-primary: #c16c86;
+  --enclave-coral: #f27280;
+  --enclave-warm: #f9b294;
+  --enclave-purple: #6d5c7d;
+  --enclave-blue: #335d7e;
+}
+
+/* Light mode values */
+[data-md-color-scheme="default"] {
+  --enclave-bg: #fdf5f0;
+  --enclave-surface: #fef8f4;
+  --enclave-border: #f0cfc4;
+  --enclave-text: #2a1f2e;
+  --enclave-muted: #6b4f5e;
+  --enclave-faint: #c4a5b0;
+  --enclave-primary: #c16c86;
+  --enclave-coral: #f27280;
+  --enclave-warm: #f9b294;
+  --enclave-purple: #6d5c7d;
+  --enclave-blue: #335d7e;
+
+  --md-default-bg-color: var(--enclave-bg);
+  --md-default-bg-color--light: var(--enclave-surface);
+  --md-default-bg-color--lighter: #fffaf7;
+  --md-default-bg-color--lightest: #fffdfb;
+
+  --md-default-fg-color: var(--enclave-text);
+  --md-default-fg-color--light: var(--enclave-muted);
+  --md-default-fg-color--lighter: var(--enclave-faint);
+  --md-default-fg-color--lightest: rgba(42, 31, 46, 0.08);
+
+  --md-primary-fg-color: var(--enclave-surface);
+  --md-primary-fg-color--light: #fffaf7;
+  --md-primary-fg-color--dark: var(--enclave-surface);
+
+  --md-primary-bg-color: var(--enclave-text);
+  --md-primary-bg-color--light: var(--enclave-muted);
+
+  --md-accent-fg-color: var(--enclave-primary);
+  --md-accent-fg-color--transparent: rgba(193, 108, 134, 0.12);
+
+  --md-code-bg-color: var(--enclave-surface);
+  --md-code-fg-color: var(--enclave-text);
+
+  --md-typeset-a-color: var(--enclave-primary);
+}
+
+/* Dark mode values */
+[data-md-color-scheme="slate"] {
+  --enclave-bg: #1a1218;
+  --enclave-surface: #221620;
+  --enclave-border: #4a3348;
+  --enclave-text: #f5dde5;
+  --enclave-muted: #d4a8ba;
+  --enclave-faint: #8a6678;
+  --enclave-primary: #f27280;
+  --enclave-coral: #f9b294;
+  --enclave-warm: #f9b294;
+  --enclave-purple: #c16c86;
+  --enclave-blue: #79a8cc;
+
+  --md-default-bg-color: var(--enclave-bg);
+  --md-default-bg-color--light: var(--enclave-surface);
+  --md-default-bg-color--lighter: #2a1b28;
+  --md-default-bg-color--lightest: #342231;
+
+  --md-default-fg-color: var(--enclave-text);
+  --md-default-fg-color--light: var(--enclave-muted);
+  --md-default-fg-color--lighter: var(--enclave-faint);
+  --md-default-fg-color--lightest: rgba(245, 221, 229, 0.08);
+
+  --md-primary-fg-color: var(--enclave-surface);
+  --md-primary-fg-color--light: #2a1b28;
+  --md-primary-fg-color--dark: #160e14;
+
+  --md-primary-bg-color: var(--enclave-text);
+  --md-primary-bg-color--light: var(--enclave-muted);
+
+  --md-accent-fg-color: var(--enclave-primary);
+  --md-accent-fg-color--transparent: rgba(242, 114, 128, 0.14);
+
+  --md-code-bg-color: var(--enclave-surface);
+  --md-code-fg-color: var(--enclave-text);
+
+  --md-typeset-a-color: var(--enclave-primary);
+}
+
+/* Base typography */
+html,
+body,
+.md-typeset,
+.md-nav,
+.md-header,
+.md-footer,
+.md-search__input,
+.md-tabs {
+  font-family: "Satoshi", system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
+}
+
+/* OpenDyslexic preference set by assets/theme-font.js */
+[data-enclave-font="opendyslexic"] body,
+[data-enclave-font="opendyslexic"] .md-typeset,
+[data-enclave-font="opendyslexic"] .md-nav,
+[data-enclave-font="opendyslexic"] .md-header,
+[data-enclave-font="opendyslexic"] .md-footer,
+[data-enclave-font="opendyslexic"] .md-search__input,
+[data-enclave-font="opendyslexic"] .md-tabs {
+  font-family: "OpenDyslexic", "Comic Sans MS", cursive, sans-serif;
+}
+
+/* Keep display headings in Zodiak, except when accessibility font is selected */
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3,
+.md-typeset h4,
+.md-typeset h5,
+.md-typeset h6,
+.md-header__title {
+  font-family: "Zodiak", Georgia, serif;
+  color: var(--enclave-text);
+  letter-spacing: -0.025em;
+}
+
+[data-enclave-font="opendyslexic"] .md-typeset h1,
+[data-enclave-font="opendyslexic"] .md-typeset h2,
+[data-enclave-font="opendyslexic"] .md-typeset h3,
+[data-enclave-font="opendyslexic"] .md-typeset h4,
+[data-enclave-font="opendyslexic"] .md-typeset h5,
+[data-enclave-font="opendyslexic"] .md-typeset h6,
+[data-enclave-font="opendyslexic"] .md-header__title {
+  font-family: "OpenDyslexic", "Comic Sans MS", cursive, sans-serif;
+  letter-spacing: 0;
+}
+
+/* Main page background */
+body,
+.md-main,
+.md-content,
+.md-content__inner,
+.md-sidebar {
+  background: var(--enclave-bg);
+  color: var(--enclave-text);
+}
+
+/* Header: similar to your main Messenger site */
+.md-header {
+  background: var(--enclave-surface);
+  border-bottom: 2px solid var(--enclave-border);
+  box-shadow: none;
+}
+
+.md-header__inner {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.md-header__title {
+  color: var(--enclave-primary);
+  font-size: 1.08rem;
+  font-weight: 700;
+}
+
+.md-header__button.md-logo {
+  color: var(--enclave-coral);
+}
+
+.md-header__button.md-logo svg {
+  fill: currentcolor;
+}
+
+/* Search */
+.md-search__input {
+  background: var(--enclave-bg);
+  border: 1px solid var(--enclave-border);
+  border-radius: 6px;
+  color: var(--enclave-text);
+}
+
+.md-search__input::placeholder {
+  color: var(--enclave-faint);
+}
+
+.md-search__input:hover,
+.md-search__input:focus {
+  border-color: var(--enclave-primary);
+}
+
+.md-search__icon {
+  color: var(--enclave-muted);
+}
+
+.md-search-result {
+  background: var(--enclave-surface);
+  border: 1px solid var(--enclave-border);
+}
+
+.md-search-result__meta {
+  background: var(--enclave-bg);
+  color: var(--enclave-faint);
+}
+
+/* Header icons and buttons */
+.md-header__button,
+.md-header__option {
+  color: var(--enclave-muted);
+}
+
+.md-header__button:hover,
+.md-header__option:hover {
+  color: var(--enclave-primary);
+}
+
+/* Left navigation */
+.md-sidebar {
+  border-color: var(--enclave-border);
+}
+
+.md-nav__title {
+  color: var(--enclave-text);
+  font-weight: 700;
+}
+
+.md-nav__title--site {
+  background: var(--enclave-surface);
+  border-bottom: 1px solid var(--enclave-border);
+  color: var(--enclave-primary);
+}
+
+.md-nav__link {
+  color: var(--enclave-muted);
+}
+
+.md-nav__link:hover {
+  color: var(--enclave-primary);
+}
+
+.md-nav__link--active,
+.md-nav__item .md-nav__link--active {
+  color: var(--enclave-coral);
+  font-weight: 700;
+}
+
+.md-nav__link[for] {
+  color: var(--enclave-muted);
+}
+
+/* Table of contents */
+.md-nav--secondary .md-nav__link {
+  color: var(--enclave-muted);
+}
+
+.md-nav--secondary .md-nav__link:hover,
+.md-nav--secondary .md-nav__link--active {
+  color: var(--enclave-primary);
+}
+
+/* Content */
+.md-typeset {
+  color: var(--enclave-text);
+  font-size: 0.98rem;
+  line-height: 1.7;
+}
+
+.md-typeset p,
+.md-typeset li,
+.md-typeset td,
+.md-typeset blockquote {
+  color: var(--enclave-muted);
+}
+
+.md-typeset h1 {
+  font-size: clamp(2rem, 4vw, 3.1rem);
+  line-height: 1.13;
+  margin-bottom: 1.1rem;
+}
+
+.md-typeset h2 {
+  font-size: clamp(1.5rem, 3vw, 2.15rem);
+  line-height: 1.2;
+  margin-top: 2.4rem;
+}
+
+.md-typeset h3 {
+  color: var(--enclave-primary);
+}
+
+.md-typeset a {
+  color: var(--enclave-primary);
+  text-decoration: none;
+}
+
+.md-typeset a:hover {
+  color: var(--enclave-coral);
+  text-decoration: underline;
+}
+
+/* Horizontal lines */
+.md-typeset hr {
+  border-bottom: 1px solid var(--enclave-border);
+}
+
+/* Inline code */
+.md-typeset code {
+  background: var(--enclave-surface);
+  border: 1px solid var(--enclave-border);
+  border-radius: 5px;
+  color: var(--enclave-coral);
+  padding: 0.08rem 0.35rem;
+}
+
+/* Code blocks */
+.md-typeset pre {
+  background: var(--enclave-surface);
+  border: 1px solid var(--enclave-border);
+  border-left: 4px solid var(--enclave-coral);
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+.md-typeset pre > code {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: var(--enclave-text);
+  padding: 0;
+}
+
+.md-typeset .highlight {
+  background: var(--enclave-surface);
+  border: 1px solid var(--enclave-border);
+  border-left: 4px solid var(--enclave-coral);
+  border-radius: 10px;
+}
+
+.md-typeset .highlight pre {
+  border: 0;
+  border-left: 0;
+  border-radius: 0;
+}
+
+.md-clipboard {
+  color: var(--enclave-faint);
+}
+
+.md-clipboard:hover {
+  color: var(--enclave-primary);
+}
+
+/* Tables */
+.md-typeset table:not([class]) {
+  background: transparent;
+  border: 1px solid var(--enclave-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.md-typeset table:not([class]) th {
+  background: var(--enclave-surface);
+  color: var(--enclave-faint);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.md-typeset table:not([class]) td,
+.md-typeset table:not([class]) th {
+  border-color: var(--enclave-border);
+}
+
+.md-typeset table:not([class]) td:first-child {
+  color: var(--enclave-text);
+  font-weight: 600;
+}
+
+/* Admonitions */
+.md-typeset .admonition,
+.md-typeset details {
+  background: var(--enclave-surface);
+  border-color: var(--enclave-border);
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+.md-typeset .admonition-title,
+.md-typeset summary {
+  background: rgba(193, 108, 134, 0.08);
+  color: var(--enclave-text);
+}
+
+/* Buttons generated in Markdown with {.md-button} */
+.md-typeset .md-button {
+  border: 1px solid var(--enclave-border);
+  border-radius: 8px;
+  color: var(--enclave-primary);
+  font-family: "Satoshi", system-ui, sans-serif;
+  font-weight: 700;
+}
+
+.md-typeset .md-button:hover {
+  background: var(--enclave-primary);
+  border-color: var(--enclave-primary);
+  color: #fff9f7;
+}
+
+/* Material card grid, used by the replacement index.md */
+.md-typeset .grid.cards > ul > li,
+.md-typeset .grid.cards > ol > li {
+  background: var(--enclave-surface);
+  border: 1px solid var(--enclave-border);
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+.md-typeset .grid.cards > ul > li:hover,
+.md-typeset .grid.cards > ol > li:hover {
+  border-color: var(--enclave-primary);
+  box-shadow: 0 0.3rem 1rem rgba(193, 108, 134, 0.12);
+}
+
+/* Footer */
+.md-footer {
+  background: var(--enclave-surface);
+  border-top: 1px solid var(--enclave-border);
+  color: var(--enclave-faint);
+}
+
+.md-footer-meta {
+  background: var(--enclave-bg);
+}
+
+.md-footer a,
+.md-footer-meta a {
+  color: var(--enclave-primary);
+}
+
+.md-footer a:hover,
+.md-footer-meta a:hover {
+  color: var(--enclave-coral);
+}
+
+/* Font selector added by theme-font.js */
+.enclave-font-control {
+  align-items: center;
+  color: var(--enclave-muted);
+  display: flex;
+  font-family: "Satoshi", system-ui, sans-serif;
+  font-size: 0.8rem;
+  gap: 0.4rem;
+  margin-left: 0.75rem;
+  white-space: nowrap;
+}
+
+.enclave-font-control select {
+  appearance: auto;
+  background: var(--enclave-bg);
+  border: 1px solid var(--enclave-border);
+  border-radius: 6px;
+  color: var(--enclave-text);
+  cursor: pointer;
+  font: inherit;
+  padding: 0.25rem 0.4rem;
+}
+
+.enclave-font-control select:hover {
+  border-color: var(--enclave-primary);
+}
+
+.enclave-font-control select:focus {
+  outline: 2px solid var(--enclave-primary);
+  outline-offset: 2px;
+}
+
+/* On smaller screens, retain the selector but hide its label */
+@media screen and (max-width: 76.2344em) {
+  .enclave-font-control {
+    margin-left: auto;
+    margin-right: 0.4rem;
+  }
+}
+
+@media screen and (max-width: 44.9375em) {
+  .enclave-font-control span {
+    display: none;
+  }
+
+  .enclave-font-control {
+    margin-left: 0.15rem;
+    margin-right: 0.15rem;
+  }
+
+  .enclave-font-control select {
+    max-width: 8.7rem;
+  }
+}
+
+/* User-selected reading size */
+[data-enclave-text-size="small"] .md-typeset {
+  font-size: 0.75rem;
+  line-height: 1.55;
+}
+
+[data-enclave-text-size="normal"] .md-typeset {
+  font-size: 0.95rem;
+  line-height: 1.7;
+}
+
+[data-enclave-text-size="large"] .md-typeset {
+  font-size: 1.125rem;
+  line-height: 1.8;
+}
+
+[data-enclave-text-size="xlarge"] .md-typeset {
+  font-size: 1.35rem;
+  line-height: 1.9;
+}
+
+[data-enclave-font="opendyslexic"] .md-typeset p,
+[data-enclave-font="opendyslexic"] .md-typeset li,
+[data-enclave-font="opendyslexic"] .md-typeset td,
+[data-enclave-font="opendyslexic"] .md-typeset blockquote {
+  line-height: 1.8;
+}
+
+/* Font + size selectors in the header */
+.enclave-accessibility-control {
+  align-items: center;
+  display: flex;
+  gap: 0.55rem;
+  margin-left: 0.75rem;
+}
+
+.enclave-font-control,
+.enclave-size-control {
+  align-items: center;
+  color: var(--enclave-muted);
+  display: flex;
+  font-family: "Satoshi", system-ui, sans-serif;
+  font-size: 0.8rem;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+
+.enclave-font-control select,
+.enclave-size-control select {
+  appearance: auto;
+  background: var(--enclave-bg);
+  border: 1px solid var(--enclave-border);
+  border-radius: 6px;
+  color: var(--enclave-text);
+  cursor: pointer;
+  font: inherit;
+  padding: 0.25rem 0.4rem;
+}
+
+.enclave-font-control select:hover,
+.enclave-size-control select:hover {
+  border-color: var(--enclave-primary);
+}
+
+.enclave-font-control select:focus,
+.enclave-size-control select:focus {
+  outline: 2px solid var(--enclave-primary);
+  outline-offset: 2px;
+}
+
+@media screen and (max-width: 44.9375em) {
+  .enclave-accessibility-control {
+    gap: 0.25rem;
+    margin-left: 0.1rem;
+  }
+
+  .enclave-font-control span,
+  .enclave-size-control span {
+    display: none;
+  }
+
+  .enclave-font-control select,
+  .enclave-size-control select {
+    max-width: 8rem;
+  }
+}

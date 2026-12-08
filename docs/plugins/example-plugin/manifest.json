@@ -1,0 +1,10 @@
+{
+  "id": "example_echo",
+  "display_name": "Example Echo",
+  "description": "A minimal example plugin that logs a configurable greeting when enabled. Start here when writing your own.",
+  "version": "1.0.0",
+  "author": "Project Enclave",
+  "min_enclave_version": "1.0.0",
+  "icon": "icon.svg",
+  "permissions": ["config"]
+}

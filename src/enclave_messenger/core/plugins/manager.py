@@ -16,6 +16,7 @@ import os
 import json
 import hashlib
 import importlib.util
+import shutil
 import sys
 from typing import TYPE_CHECKING
 
@@ -259,6 +260,56 @@ class PluginManager:
             entry.update({"instance": None, "trusted": False})
         return {"ok": True}
 
+    def remove(self, plugin_id: str) -> dict:
+        """
+        Disable, untrust, and permanently delete a user-installed plugin's
+        files. Builtins can never be removed this way — there is no
+        'folder' of theirs under the per-user plugins dir to delete, and
+        their ids are reserved regardless.
+
+        This is irreversible on its own: deleting the files does not
+        un-ring that bell. A plugin originally installed via
+        scanner.add_from_url() could be fetched again afterwards, but one
+        dropped in by hand or uploaded cannot be recovered by this app.
+        The caller (UI) is expected to have confirmed this with the user
+        before calling it — same expectation as trust() has for the
+        caller showing its own warning first.
+        """
+        entry = self._registry.get(plugin_id)
+        if entry is None:
+            return {"ok": False, "error": "Plugin not found"}
+        if entry.get("builtin"):
+            return {"ok": False, "error": "builtin plugins cannot be removed"}
+
+        self.disable(plugin_id)
+
+        trusted = dict(self._config.get("trusted_plugins", {}) or {})
+        trusted.pop(plugin_id, None)
+        self._config.set("trusted_plugins", trusted)
+
+        plugins_cfg = dict(self._config.get("plugins", {}) or {})
+        plugins_cfg.pop(plugin_id, None)
+        self._config.set("plugins", plugins_cfg)
+
+        folder = entry.get("folder")
+        if folder and os.path.isdir(folder):
+            try:
+                shutil.rmtree(folder)
+            except OSError as e:
+                # Config and trust are already cleaned up even though the
+                # files could not be removed — report it so the user can
+                # delete the folder by hand instead of it silently
+                # lingering as an orphaned, no-longer-tracked directory.
+                self._registry.pop(plugin_id, None)
+                self._log.warning(f"[plugins] removed {plugin_id} from config, "
+                                   f"but could not delete its files: {e}")
+                return {"ok": True, "warning": f"plugin removed, but its files "
+                                               f"could not be deleted: {e}"}
+
+        self._registry.pop(plugin_id, None)
+        self._log.warning(f"[plugins] Removed plugin: {plugin_id}")
+        return {"ok": True}
+
     # ------------------------------------------------------------------
     # Lifecycle
     # ------------------------------------------------------------------
@@ -296,9 +347,27 @@ class PluginManager:
             "node": self._node,
         })
 
-        # Wrap enable() in watchdog
+        # Wrap enable() in watchdog. The wrapper swallows exceptions (so a
+        # broken plugin can't take the whole app down with it) and returns
+        # None either way — the same thing instance.enable() itself
+        # normally returns on success — so None alone can't tell us
+        # whether the call actually worked. Compare the violation log
+        # before/after instead: a new entry means this call failed.
+        violations_before = len(self._security.get_security_info(plugin_id).get("violations", []))
         safe_enable = self._security.wrap(plugin_id, instance.enable, "enable")
         safe_enable(core)
+        security_after = self._security.get_security_info(plugin_id)
+        call_failed = len(security_after.get("violations", [])) > violations_before
+
+        if call_failed:
+            # Don't report success, and don't clobber whatever auto-disable
+            # state the watchdog itself just set (or correctly left alone,
+            # if this wasn't yet the Nth consecutive failure) — this used
+            # to unconditionally clear_auto_disable() + mark the plugin
+            # enabled right after the call above, even when enable() had
+            # just raised, which both lied about the plugin's state and
+            # made the watchdog's auto-disable undo itself on every call.
+            return {"ok": False, "error": security_after.get("last_violation", "enable() failed")}
 
         # Persist enabled state
         self._security.clear_auto_disable(plugin_id)

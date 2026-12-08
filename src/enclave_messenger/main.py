@@ -184,6 +184,15 @@ def run_self_check() -> dict:
     return result
 
 
+def get_self_check() -> dict:
+    """What run_self_check() found. web.py/tui.py poll this for a
+    persistent warning banner and the diagnostics view in settings.
+    Re-run run_self_check() yourself (and reassign SELF_CHECK_RESULT) after
+    switching profiles — see _init_stores() callers in web.py/tui.py — since
+    the checks are scoped to whichever profile's stores are currently loaded."""
+    return SELF_CHECK_RESULT
+
+
 try:
     SELF_CHECK_RESULT = run_self_check()
 except Exception as _self_check_error:

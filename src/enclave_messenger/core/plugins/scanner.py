@@ -344,6 +344,7 @@ def _install(info: dict) -> dict:
             _extract_zip_subtree(Path(info["source_path"]), info["_zip_prefix"], dest)
             os.remove(info["source_path"])
     except (OSError, shutil.Error) as e:
+        shutil.rmtree(dest, ignore_errors=True)
         info["status"] = "install_failed"
         info["error"] = str(e)
         return info
@@ -481,6 +482,59 @@ def add_from_url(url: str, ref: str = None) -> dict:
         return {"ok": True, "plugin": info}
     finally:
         shutil.rmtree(tmp_root, ignore_errors=True)
+
+
+def check_update(plugin_id: str) -> dict:
+    """Cheap version check for a git-installed plugin: fetches only
+    manifest.json (never the whole repo) and compares its version against
+    what's installed. For a github.com source this is one small HTTPS GET
+    to raw.githubusercontent.com. A non-github git host has no equivalent
+    "just the one file" fetch without cloning, so this reports
+    update_available as None there rather than guessing — update_plugin()
+    is still the way to actually find out for those.
+
+    Returns {"ok": True, "update_available": bool | None, "latest_version":
+    str | None, "installed_version": str} or {"ok": False, "error": "..."}.
+    """
+    plugin_dir = paths.plugins_dir() / plugin_id
+    source = _read_install_sidecar(plugin_dir)
+    if not source or source.get("type") != "git":
+        return {"ok": False, "error": "no known update source for this plugin "
+                                      "(only plugins installed from a git URL can be checked)"}
+
+    try:
+        installed_version = json.loads((plugin_dir / "manifest.json").read_text(encoding="utf-8")).get("version", "")
+    except (OSError, json.JSONDecodeError):
+        installed_version = ""
+
+    url, ref = source.get("url", ""), source.get("ref")
+    parts = urlsplit(url)
+
+    if not _is_github_url(parts):
+        return {"ok": True, "update_available": None, "latest_version": None,
+                "installed_version": installed_version,
+                "note": "non-GitHub sources can't be checked without a full fetch — use update instead"}
+
+    owner_repo = _github_owner_repo(parts)
+    if not owner_repo:
+        return {"ok": False, "error": "stored update source is not a usable github.com URL"}
+    owner, repo = owner_repo
+    try:
+        branch = ref or _github_default_branch(owner, repo)
+        raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{branch}/manifest.json"
+        req = urllib.request.Request(raw_url, headers={"User-Agent": "enclave-messenger-plugin-installer"})
+        with urllib.request.urlopen(req, timeout=_FETCH_TIMEOUT) as resp:
+            manifest = json.loads(resp.read(1 << 20))
+    except (urllib.error.URLError, urllib.error.HTTPError, ValueError, OSError) as e:
+        return {"ok": False, "error": f"could not check for updates: {e}"}
+
+    latest_version = manifest.get("version", "")
+    return {
+        "ok": True,
+        "update_available": bool(latest_version) and latest_version != installed_version,
+        "latest_version": latest_version,
+        "installed_version": installed_version,
+    }
 
 
 def update_plugin(plugin_id: str) -> dict:

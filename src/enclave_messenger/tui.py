@@ -60,6 +60,18 @@ Command mode (:):
     :plugins-add-url <url> [ref]           install a plugin straight from a
                                             git repo URL (internet required)
     :plugins-update <id-prefix>             re-fetch a git-installed plugin
+    :plugins-check <id-prefix>               cheap version check — fetches
+                                              only the manifest, not a
+                                              full re-download
+    :plugins-remove <id-prefix>               permanently delete a plugin's
+                                               files (builtins refused)
+    :plugins-override <id-prefix> on|off        stop (or resume) the
+                                                 watchdog auto-disabling
+                                                 this plugin — see :plugins
+    :plugins-configure <id-prefix>                edit a plugin's settings
+                                                   (also: g inside :plugins)
+    :selfcheck                            what the startup self-check found
+                                           (same thing shown in :settings)
     :help  :?                           key reference
 
 Press ? in normal mode for the same help screen.
@@ -73,6 +85,7 @@ import os
 import shutil
 import subprocess
 import sys
+import textwrap
 import time
 
 from enclave_messenger import main as app_core
@@ -111,6 +124,7 @@ SETTINGS_FIELDS = [
     {"key": "dht_enabled",   "label": "DHT (internet discovery)", "kind": "bool"},
     {"key": "dht_bootstrap", "label": "DHT bootstrap nodes",      "kind": "list"},
     {"key": "dht_public_ip", "label": "DHT public IP override",   "kind": "text"},
+    {"key": "_self_check",   "label": "self-check",               "kind": "diagnostic"},
 ]
 
 HELP_TEXT = [
@@ -153,8 +167,13 @@ HELP_TEXT = [
     "  :plugins-add <path>   stage a local file/folder as a plugin candidate",
     "  :plugins-add-url <url> [ref]  install from a git repo URL (needs internet)",
     "  :plugins-update <id-prefix>   re-fetch a git-installed plugin's latest code",
+    "  :plugins-check <id-prefix>    cheap check — manifest only, no full re-download",
+    "  :plugins-remove <id-prefix>   permanently delete a plugin's files",
+    "  :plugins-override <id-prefix> on|off   stop/resume auto-disable for it",
+    "  :plugins-configure <id-prefix>  edit a plugin's settings",
     "  :trust <id-prefix>    trust an untrusted plugin — runs its code",
     "  :untrust <id-prefix>  revoke trust from a plugin",
+    "  :selfcheck            what the startup self-check found (also in :settings)",
     "  :help  :?             this help",
     "",
     "press any key to close",
@@ -243,10 +262,13 @@ class AppState:
         # completely alone and is exactly as it was when the overlay closes.
         self.overlay = None
         self.overlay_idx = 0
+        self.overlay_return = None   # overlay to reopen when the current one closes
         self.profiles: list = []
         self.settings_values: dict = {}
         self.contact_requests: list = []
         self.plugins: list = []
+        self.plugin_config_id: str | None = None
+        self.plugin_config_schema: list = []
 
     def open_overlay(self, name: str):
         self.overlay = name
@@ -384,10 +406,20 @@ def parse_command(cmd: str):
         return ("plugins_add_url", cmd[len("plugins-add-url "):].strip())
     if cmd.startswith("plugins-update "):
         return ("plugins_update", cmd[len("plugins-update "):].strip())
+    if cmd.startswith("plugins-check "):
+        return ("plugins_check", cmd[len("plugins-check "):].strip())
+    if cmd.startswith("plugins-remove "):
+        return ("plugins_remove", cmd[len("plugins-remove "):].strip())
+    if cmd.startswith("plugins-override "):
+        return ("plugins_override", cmd[len("plugins-override "):].strip())
+    if cmd.startswith("plugins-configure "):
+        return ("plugins_configure", cmd[len("plugins-configure "):].strip())
     if cmd.startswith("trust "):
         return ("plugin_trust", cmd[len("trust "):].strip())
     if cmd.startswith("untrust "):
         return ("plugin_untrust", cmd[len("untrust "):].strip())
+    if cmd == "selfcheck":
+        return ("selfcheck", None)
     return ("unknown", cmd)
 
 
@@ -712,6 +744,129 @@ class TUIApp:
         self.state.status = (f"updated to v{result.get('version', '?')} "
                               f"— now untrusted again, use :trust to re-run it")
 
+    def _plugins_check_by_prefix(self, prefix: str):
+        item = self._resolve_plugin_prefix(prefix)
+        if not item:
+            self.state.status = f"no known plugin matching {prefix!r} — run :plugins first"
+            return
+        name = item.get("display_name") or item["id"]
+        try:
+            r = plugin_scanner.check_update(item["id"])
+        except Exception as e:
+            self.state.status = f"check error: {e}"
+            return
+        if not r.get("ok"):
+            self.state.status = r.get("error", "could not check for updates")
+        elif r.get("update_available") is True:
+            self.state.status = f"{name}: update available (v{r.get('latest_version', '?')})"
+        elif r.get("update_available") is False:
+            self.state.status = f"{name}: up to date (v{r.get('installed_version', '?')})"
+        else:
+            self.state.status = r.get("note", f"{name}: could not determine — try :plugins-update")
+
+    def _open_plugin_config(self, item: dict):
+        schema = item.get("schema") or []
+        if not schema:
+            self.state.status = f"{item.get('display_name') or item['id']} has no configurable settings"
+            return
+        self.state.plugin_config_id = item["id"]
+        self.state.plugin_config_schema = schema
+        self.state.overlay_return = "plugins"
+        self.state.open_overlay("plugin_config")
+
+    def _open_plugin_config_by_prefix(self, prefix: str):
+        item = self._resolve_plugin_prefix(prefix)
+        if not item:
+            self.state.status = f"no known plugin matching {prefix!r} — run :plugins first"
+            return
+        self._open_plugin_config(item)
+
+    def _edit_plugin_config_field(self):
+        schema = self.state.plugin_config_schema
+        if not schema:
+            return
+        field = schema[self.state.overlay_idx]
+        pid = self.state.plugin_config_id
+        key = field.get("key")
+        kind = field.get("type", "text")
+        entry = next((p for p in self.state.plugins if p.get("id") == pid), None)
+        current = dict((entry or {}).get("settings", {}))
+
+        if kind == "toggle":
+            current[key] = not current.get(key, False)
+        elif kind == "select":
+            options = [o.get("value") for o in (field.get("options") or [])]
+            if not options:
+                self.state.status = "no options defined for this field"
+                return
+            try:
+                idx = options.index(current.get(key))
+            except ValueError:
+                idx = -1
+            current[key] = options[(idx + 1) % len(options)]
+        else:
+            # A password field is never pre-filled with its real value
+            # (same reasoning as the web UI) — leaving it blank here means
+            # "keep what's already saved", not "clear it".
+            initial = "" if kind == "password" else str(current.get(key, field.get("default", "")) or "")
+            entered = self._prompt_text(field.get("label", key), mask=(kind == "password"), initial=initial)
+            if entered is None:
+                return
+            if not (kind == "password" and entered == ""):
+                current[key] = entered
+
+        r = app_core.plugin_manager.configure(pid, current)
+        if not r.get("ok"):
+            self.state.status = r.get("error", "could not save settings")
+        else:
+            self.state.status = "saved"
+        self._load_plugins()
+
+    def _toggle_plugin_override(self, item: dict):
+        sec = item.get("security", {}) or {}
+        new_val = not sec.get("user_override", False)
+        app_core.plugin_manager.set_override(item["id"], new_val)
+        name = item.get("display_name") or item["id"]
+        self.state.status = f"{name}: auto-disable protection {'enabled' if new_val else 'disabled'}"
+        self._load_plugins()
+
+    def _set_plugin_override_from_command(self, arg: str):
+        parts = (arg or "").split(None, 1)
+        if len(parts) < 2 or parts[1].strip().lower() not in ("on", "off"):
+            self.state.status = "usage: :plugins-override <id-prefix> on|off"
+            return
+        item = self._resolve_plugin_prefix(parts[0])
+        if not item:
+            self.state.status = f"no known plugin matching {parts[0]!r} — run :plugins first"
+            return
+        new_val = parts[1].strip().lower() == "on"
+        app_core.plugin_manager.set_override(item["id"], new_val)
+        name = item.get("display_name") or item["id"]
+        self.state.status = f"{name}: auto-disable protection {'enabled' if new_val else 'disabled'}"
+        self._load_plugins()
+
+    def _remove_plugin(self, item: dict):
+        name = item.get("display_name") or item.get("id", "?")
+        confirm = self._prompt_text(f"type remove to permanently delete '{name}'")
+        if (confirm or "").strip().lower() != "remove":
+            self.state.status = "not removed — confirmation text did not match"
+            return
+        r = app_core.plugin_manager.remove(item["id"]) or {}
+        if r.get("ok") is False:
+            self.state.status = r.get("error", "could not remove this plugin")
+        elif r.get("warning"):
+            self.state.status = r["warning"]
+        else:
+            self.state.status = f"removed {name}"
+        self._load_plugins()
+
+    def _remove_plugin_by_prefix(self, prefix: str):
+        item = self._resolve_plugin_prefix(prefix)
+        if not item:
+            self.state.status = f"no known plugin matching {prefix!r} — run :plugins first"
+            return
+        self._remove_plugin(item)
+
     def _trust_plugin(self, item: dict):
         name = item.get("display_name") or item.get("id", "?")
         confirm = self._prompt_text(f"type trust to trust '{name}' (full computer access)")
@@ -753,6 +908,10 @@ class TUIApp:
 
     def _edit_selected_setting(self):
         field = SETTINGS_FIELDS[self.state.overlay_idx]
+        if field["kind"] == "diagnostic":
+            self.state.overlay_return = "settings"
+            self.state.open_overlay("selfcheck")
+            return
         key, kind = field["key"], field["kind"]
         cfg = app_core.config
 
@@ -866,15 +1025,28 @@ class TUIApp:
         self.scr.addstr(0, 0, truncate(header, w - 1), self._c(1) | curses.A_BOLD)
         if mode_tag:
             self.scr.addstr(0, max(0, w - len(mode_tag) - 1), mode_tag, self._c(5) | curses.A_BOLD)
-        self.scr.hline(1, 0, curses.ACS_HLINE, w)
+
+        # A persistent banner, visible under every view and every overlay,
+        # not just a one-time message — same idea as the web UI's sidebar
+        # banner. Only takes up a row at all when there's something to say.
+        sc = app_core.get_self_check()
+        banner_rows = 0
+        if not sc.get("ok", True):
+            n = len(sc.get("warnings", []))
+            warn = f" ! self-check found {n} issue{'s' if n != 1 else ''} — :selfcheck for details "
+            self.scr.addstr(1, 0, truncate(warn, w - 1).ljust(w - 1), self._c(3) | curses.A_BOLD)
+            banner_rows = 1
+
+        sep_row = 1 + banner_rows
+        self.scr.hline(sep_row, 0, curses.ACS_HLINE, w)
 
         if self.state.overlay:
-            self._draw_overlay(2, h - 4, w)
+            self._draw_overlay(sep_row + 1, h - sep_row - 3, w)
         else:
             list_w = max(20, min(32, w // 3))
-            self._draw_list(1, 0, h - 3, list_w)
-            self.scr.vline(2, list_w, curses.ACS_VLINE, h - 4)
-            self._draw_main(2, list_w + 1, h - 4, w - list_w - 1)
+            self._draw_list(sep_row, 0, h - sep_row - 2, list_w)
+            self.scr.vline(sep_row + 1, list_w, curses.ACS_VLINE, h - sep_row - 3)
+            self._draw_main(sep_row + 1, list_w + 1, h - sep_row - 3, w - list_w - 1)
 
         self.scr.hline(h - 2, 0, curses.ACS_HLINE, w)
         self._draw_bottom(h - 1, w)
@@ -894,6 +1066,10 @@ class TUIApp:
             self._draw_requests(top, height, width)
         elif name == "plugins":
             self._draw_plugins(top, height, width)
+        elif name == "selfcheck":
+            self._draw_selfcheck(top, height, width)
+        elif name == "plugin_config":
+            self._draw_plugin_config(top, height, width)
 
     def _draw_help(self, top, height, width):
         self.scr.addstr(top, 1, " help ", self._c(2) | curses.A_BOLD)
@@ -936,15 +1112,27 @@ class TUIApp:
             row = top + 3 + i
             if row >= top + height:
                 break
-            raw = self.state.settings_values.get(field["key"])
-            if field["kind"] == "bool":
-                shown = "on" if raw else "off"
-            elif field["kind"] == "list":
-                shown = ", ".join(raw) if raw else "(none)"
+            is_fail_diag = False
+            if field["kind"] == "diagnostic":
+                sc = app_core.get_self_check()
+                is_fail_diag = not sc.get("ok", True)
+                n = len(sc.get("warnings", []))
+                shown = "ok" if not is_fail_diag else f"{n} issue(s) found — Enter for details"
             else:
-                shown = str(raw) if raw else "(not set)"
+                raw = self.state.settings_values.get(field["key"])
+                if field["kind"] == "bool":
+                    shown = "on" if raw else "off"
+                elif field["kind"] == "list":
+                    shown = ", ".join(raw) if raw else "(none)"
+                else:
+                    shown = str(raw) if raw else "(not set)"
             label = f" {field['label']:<32} {shown}"
-            attr = curses.A_REVERSE if i == self.state.overlay_idx else self._c(0)
+            if i == self.state.overlay_idx:
+                attr = curses.A_REVERSE
+            elif is_fail_diag:
+                attr = self._c(3)
+            else:
+                attr = self._c(0)
             self.scr.addstr(row, 1, truncate(label, width - 2).ljust(width - 2), attr)
 
     def _draw_requests(self, top, height, width):
@@ -968,7 +1156,7 @@ class TUIApp:
 
     def _draw_plugins(self, top, height, width):
         self.scr.addstr(top, 1, " plugins ", self._c(2) | curses.A_BOLD)
-        hint = "t: trust   e: enable/disable   u: untrust   s: scan   U: update   Esc: close"
+        hint = "t:trust e:enable u:untrust d:delete s:scan c:check U:update o:override g:configure Esc"
         self.scr.addstr(top + 1, 2, truncate(hint, width - 3), self._c(2))
 
         if not self.state.plugins:
@@ -985,11 +1173,67 @@ class TUIApp:
                 kind = "trusted"
             else:
                 kind = "UNTRUSTED"
-            state_ = "on" if p.get("enabled") else "off"
+            sec = p.get("security", {}) or {}
+            if sec.get("auto_disabled"):
+                state_ = "AUTO-OFF"
+            else:
+                state_ = "on" if p.get("enabled") else "off"
+            if sec.get("user_override"):
+                state_ += " [protected]"
             label = f" {name:<24} v{str(p.get('version') or '?'):<8} {kind:<10} {state_}"
             attr = curses.A_REVERSE if i == self.state.overlay_idx else self._c(0)
-            if kind == "UNTRUSTED" and i != self.state.overlay_idx:
-                attr = self._c(3)   # red — not run yet, matches the web UI's warning
+            if i != self.state.overlay_idx:
+                if sec.get("auto_disabled"):
+                    attr = self._c(3)   # red — the watchdog turned this off on its own
+                elif kind == "UNTRUSTED":
+                    attr = self._c(3)   # red — not run yet, matches the web UI's warning
+            self.scr.addstr(row, 1, truncate(label, width - 2).ljust(width - 2), attr)
+
+    def _draw_selfcheck(self, top, height, width):
+        self.scr.addstr(top, 1, " self-check ", self._c(2) | curses.A_BOLD)
+        sc = app_core.get_self_check()
+        warnings = sc.get("warnings", [])
+        bottom = top + height - 2
+        if not warnings:
+            self.scr.addstr(top + 2, 2, "no issues found at startup", self._c(4))
+        else:
+            self.scr.addstr(top + 1, 2, f"{len(warnings)} issue(s) found at startup:",
+                             self._c(3) | curses.A_BOLD)
+            row = top + 3
+            for w_text in warnings:
+                if row > bottom:
+                    break
+                for line in textwrap.wrap(w_text, max(10, width - 4)):
+                    if row > bottom:
+                        break
+                    self.scr.addstr(row, 2, truncate(line, width - 3), self._c(3))
+                    row += 1
+                row += 1   # blank line between warnings
+        self.scr.addstr(top + height - 1, 2, truncate("press any key to close", width - 3), self._c(2))
+
+    def _draw_plugin_config(self, top, height, width):
+        pid = self.state.plugin_config_id
+        schema = self.state.plugin_config_schema
+        self.scr.addstr(top, 1, truncate(f" configure: {pid} ", width - 2), self._c(2) | curses.A_BOLD)
+        hint = "Enter: edit/toggle/cycle   Esc: back"
+        self.scr.addstr(top + 1, 2, truncate(hint, width - 3), self._c(2))
+
+        entry = next((p for p in self.state.plugins if p.get("id") == pid), None)
+        current = (entry or {}).get("settings", {})
+        for i, field in enumerate(schema):
+            row = top + 3 + i
+            if row >= top + height:
+                break
+            kind = field.get("type", "text")
+            val = current.get(field.get("key"))
+            if kind == "toggle":
+                shown = "on" if val else "off"
+            elif kind == "password":
+                shown = "(set)" if val else "(not set)"
+            else:
+                shown = str(val) if val not in (None, "") else str(field.get("default") or "(not set)")
+            label = f" {str(field.get('label', field.get('key'))):<32} {shown}"
+            attr = curses.A_REVERSE if i == self.state.overlay_idx else self._c(0)
             self.scr.addstr(row, 1, truncate(label, width - 2).ljust(width - 2), attr)
 
     def _draw_list(self, top, left, height, width):
@@ -1061,8 +1305,11 @@ class TUIApp:
         can't fire underneath them. Esc (and q) always closes.
         """
         s = self.state
-        if s.overlay == "help":
-            s.close_overlay()  # help closes on any key, as its footer says
+        if s.overlay in ("help", "selfcheck"):
+            s.close_overlay()  # both close on any key, as their footer says
+            if s.overlay_return:
+                target, s.overlay_return = s.overlay_return, None
+                s.open_overlay(target)
             return
 
         if s.overlay == "profiles":
@@ -1071,11 +1318,21 @@ class TUIApp:
             length = len(s.contact_requests)
         elif s.overlay == "plugins":
             length = len(s.plugins)
+        elif s.overlay == "plugin_config":
+            length = len(s.plugin_config_schema)
         else:
             length = len(SETTINGS_FIELDS)
 
         if ch in (27, ord("q")):
             s.close_overlay()
+            # Returning from a drill-down overlay (plugin_config opened
+            # from inside :plugins) goes back to its parent instead of
+            # dropping straight to the main view — same idea as
+            # help/selfcheck's overlay_return handling above, generalised
+            # to any overlay that sets it.
+            if s.overlay_return:
+                target, s.overlay_return = s.overlay_return, None
+                s.open_overlay(target)
         elif ch in (ord("j"), curses.KEY_DOWN):
             s.move_overlay_selection(1, length)
         elif ch in (ord("k"), curses.KEY_UP):
@@ -1083,6 +1340,8 @@ class TUIApp:
         elif ch in (curses.KEY_ENTER, 10, 13):
             if s.overlay == "settings":
                 self._edit_selected_setting()
+            elif s.overlay == "plugin_config":
+                self._edit_plugin_config_field()
             elif s.overlay == "profiles" and s.profiles:
                 p = s.profiles[s.overlay_idx]
                 s.status = (f"python3 web.py --profile {p.get('name')} "
@@ -1105,6 +1364,14 @@ class TUIApp:
             self._toggle_plugin_enabled(s.plugins[s.overlay_idx])
         elif ch == ord("U") and s.overlay == "plugins" and s.plugins:
             self._plugins_update_by_prefix(s.plugins[s.overlay_idx].get("id", ""))
+        elif ch == ord("c") and s.overlay == "plugins" and s.plugins:
+            self._plugins_check_by_prefix(s.plugins[s.overlay_idx].get("id", ""))
+        elif ch == ord("d") and s.overlay == "plugins" and s.plugins:
+            self._remove_plugin(s.plugins[s.overlay_idx])
+        elif ch == ord("o") and s.overlay == "plugins" and s.plugins:
+            self._toggle_plugin_override(s.plugins[s.overlay_idx])
+        elif ch == ord("g") and s.overlay == "plugins" and s.plugins:
+            self._open_plugin_config(s.plugins[s.overlay_idx])
 
     def _handle_normal(self, ch):
         s = self.state
@@ -1275,10 +1542,20 @@ class TUIApp:
             self._plugins_add_url(arg)
         elif action == "plugins_update":
             self._plugins_update_by_prefix(arg)
+        elif action == "plugins_check":
+            self._plugins_check_by_prefix(arg)
+        elif action == "plugins_remove":
+            self._remove_plugin_by_prefix(arg)
+        elif action == "plugins_override":
+            self._set_plugin_override_from_command(arg)
+        elif action == "plugins_configure":
+            self._open_plugin_config_by_prefix(arg)
         elif action == "plugin_trust":
             self._trust_plugin_by_prefix(arg)
         elif action == "plugin_untrust":
             self._untrust_plugin_by_prefix(arg)
+        elif action == "selfcheck":
+            s.open_overlay("selfcheck")
         else:
             s.status = f"unknown command: {cmd}"
 
@@ -1351,6 +1628,10 @@ def main(argv=None):
     if args.profile:
         app_core.config, app_core.chats, app_core.peers, app_core.identity, \
             app_core.log, app_core._active_profile = app_core._init_stores(args.profile)
+        # Scoped to whichever profile's stores are loaded (directory/key
+        # permissions, that profile's registry entry) — stale results from
+        # the previous profile would be actively misleading, not just old.
+        app_core.SELF_CHECK_RESULT = app_core.run_self_check()
 
     def _run(stdscr):
         TUIApp(stdscr, passphrase_arg=args.passphrase,

@@ -898,6 +898,68 @@ def untrust_plugin(plugin_id):
     return jsonify(app_core.plugin_manager.untrust(plugin_id))
 
 
+@app.route("/api/plugins/<plugin_id>/configure", methods=["POST"])
+def plugin_configure(plugin_id):
+    """Save a plugin's settings (its get_settings_schema() fields).
+    manager.configure() replaces the WHOLE stored settings dict with
+    whatever is passed in, and _public_plugin_info() above always blanks
+    password-type values in what the UI reads back — so a blank password
+    field here means "left unchanged", not "clear it", and must be
+    merged back in from the real stored value rather than just omitted
+    (omitting it would still wipe it out, since the dict is replaced
+    wholesale, not patched)."""
+    data = request.get_json(force=True) or {}
+    settings = data.get("settings")
+    if not isinstance(settings, dict):
+        return err("settings (object) required", 400)
+
+    entry = next((p for p in app_core.plugin_manager.get_all() if p["id"] == plugin_id), None)
+    if entry is None:
+        return err("Plugin not found", 404)
+
+    password_keys = {f.get("key") for f in (entry.get("schema") or [])
+                     if isinstance(f, dict) and f.get("type") == "password"}
+    stored = (app_core.config.get("plugins", {}) or {}).get(plugin_id, {}).get("settings", {}) or {}
+    merged = dict(settings)
+    for key in password_keys:
+        if merged.get(key, "") == "" and key in stored:
+            merged[key] = stored[key]
+
+    result = app_core.plugin_manager.configure(plugin_id, merged)
+    if not result.get("ok"):
+        return jsonify(result), (409 if result.get("needs_trust") else 400)
+    return jsonify(result)
+
+
+@app.route("/api/plugins/<plugin_id>/override", methods=["POST"])
+def plugin_override(plugin_id):
+    """Set or clear the watchdog's auto-disable override (see security.py's
+    PluginSecurity): with it on, this plugin is never auto-disabled no
+    matter how many times it errors or how long a call blocks. This does
+    NOT re-enable a plugin that's currently auto-disabled by itself —
+    the existing /enable route already does that (enable() clears the
+    auto_disabled flag unconditionally); this only affects what happens
+    the *next* time it misbehaves."""
+    data = request.get_json(force=True) or {}
+    if "override" not in data:
+        return err("override (bool) required", 400)
+    return jsonify(app_core.plugin_manager.set_override(plugin_id, bool(data["override"])))
+
+
+@app.route("/api/plugins/<plugin_id>", methods=["DELETE"])
+def remove_plugin(plugin_id):
+    """Permanently delete a user-installed plugin's files. Builtins are
+    refused by plugin_manager.remove() itself, not just by this route."""
+    data = request.get_json(silent=True) or {}
+    if data.get("confirm") is not True:
+        return jsonify({
+            "ok": False,
+            "error": "confirmation required: this deletes the plugin's files "
+                     "permanently. Send confirm: true.",
+        }), 400
+    return jsonify(app_core.plugin_manager.remove(plugin_id))
+
+
 # ---------------------------------------------------------------------------
 # Plugin discovery (Downloads / uploaded files -> plugins_dir())
 # ---------------------------------------------------------------------------
@@ -979,6 +1041,17 @@ def plugins_add_url():
     return jsonify(result)
 
 
+@app.route("/api/plugins/<plugin_id>/check-update")
+def plugins_check_update(plugin_id):
+    """Cheap version check — fetches only the plugin's manifest.json, not
+    a full re-download. Use before /update if you just want to know
+    whether there's anything new."""
+    result = plugin_scanner.check_update(plugin_id)
+    if not result.get("ok"):
+        return err(result.get("error", "could not check for updates"), 502)
+    return jsonify(result)
+
+
 @app.route("/api/plugins/<plugin_id>/update", methods=["POST"])
 def plugins_update(plugin_id):
     """Re-fetch a plugin from the source it was installed from (git URL
@@ -990,6 +1063,15 @@ def plugins_update(plugin_id):
         return err(result.get("error", "could not update this plugin"), 502)
     app_core.plugin_manager.discover()
     return jsonify(result)
+
+
+@app.route("/api/selfcheck")
+def self_check():
+    """What run_self_check() found at import (or after the last profile
+    switch — see select_profile()). Backs the persistent warning banner
+    and the settings diagnostics tab; also printed to this process's own
+    terminal at startup, see main() below."""
+    return jsonify(app_core.get_self_check())
 
 
 @app.route("/api/messages/<path:chat_id>")
@@ -1472,6 +1554,11 @@ def select_profile(profile_arg):
         app_core.identity, app_core.log, app_core._active_profile = \
             app_core._init_stores(profile_arg)
         app_core.plugin_manager.discover()
+        # The checks are scoped to whichever profile's stores are loaded
+        # (directory permissions, identity key files, the profile's own
+        # registry entry) — stale results from the previous profile would
+        # be actively misleading here, not just outdated.
+        app_core.SELF_CHECK_RESULT = app_core.run_self_check()
 
 
 def main(argv=None):
@@ -1515,6 +1602,16 @@ def main(argv=None):
     )
 
     debug = app_core.config.get_setting("debug", False)
+
+    sc = app_core.get_self_check()
+    if not sc.get("ok", True):
+        warnings = sc.get("warnings", [])
+        print("")
+        print(f" ! self-check found {len(warnings)} issue(s) at startup:")
+        for w in warnings:
+            print(f"   - {w}")
+        print(" ! see Settings \u2192 diagnostics in the browser for this again later")
+        print("")
 
     if bind_mode == "lan":
         # Werkzeug's debugger console is remote code execution for anyone
