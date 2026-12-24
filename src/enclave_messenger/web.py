@@ -563,9 +563,6 @@ def identity_generate():
     # would call getpass() inside the web server after the in-memory keys
     # had already been swapped.
     if not first_run:
-        if not _is_loopback(request.remote_addr):
-            return err("Regenerating your identity is only allowed on the computer "
-                       "that runs Enclave.", 403)
         current = data.get("current_passphrase", "")
         ip = request.remote_addr or "?"
         if not _login_attempts_left(ip):

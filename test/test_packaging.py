@@ -152,8 +152,9 @@ def main():
     except ValueError:
         esc = True
     check("a relative data_dir cannot escape the data dir", esc)
+    legacy_prof = os.path.realpath(paths.legacy_dir() / "profiles" / "x")
     check("an absolute data_dir written by an old version is still honoured",
-          profiles._resolve_dir(os.path.abspath("/tmp/x")) == os.path.abspath("/tmp/x"))
+          profiles._resolve_dir(legacy_prof) == legacy_prof)
     p = profiles.create_profile("pkgtest", username="pkgtest", transport_port=43999, web_port=5999)
     raw = json.loads(paths.registry_file().read_text())["profiles"]["pkgtest"]["data_dir"]
     check("new profiles are stored relative in the registry", raw == "profiles/pkgtest")
