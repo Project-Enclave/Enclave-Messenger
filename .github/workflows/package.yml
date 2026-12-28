@@ -2,10 +2,10 @@ name: Package (pip / pipx)
 
 # Builds the wheel + sdist, installs it with pipx on all three OSes and smoke-tests
 # the `pe-em` / `enclave-messenger` commands. Publishing to PyPI happens only when a
-# GitHub Release is published, through PyPI "Trusted Publishing" (no API token is stored).
+# v* tag is pushed, through PyPI "Trusted Publishing" (no API token is stored).
 #
 # One-time setup on PyPI (https://pypi.org/manage/account/publishing/):
-#   add a pending publisher: project "project-enclave-messenger", owner "Project-Enclave",
+#   add a pending publisher: project "enclave-messenger", owner "Project-Enclave",
 #   repository "Enclave-Messenger", workflow "package.yml", environment "pypi".
 # The executables are built separately by build-release.yml (tag push).
 
@@ -13,8 +13,7 @@ on:
   pull_request:
   push:
     branches: [main]
-  release:
-    types: [published]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -101,11 +100,11 @@ jobs:
 
   publish:
     needs: [build, tests, smoke-pipx]
-    if: github.event_name == 'release'
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/p/project-enclave-messenger
+      url: https://pypi.org/p/enclave-messenger
     permissions:
       id-token: write
     steps:

@@ -24,7 +24,7 @@ Just double-click `enclave-messenger-windows.exe`, or run it from a terminal.
 ### Install it with pipx (recommended for everyday use)
 
 ```bash
-pipx install project-enclave-messenger     # or: pipx install git+https://github.com/Project-Enclave/Enclave-Messenger
+pipx install enclave-messenger     # or: pipx install git+https://github.com/Project-Enclave/Enclave-Messenger
 pe-em                                      # opens the app in your browser
 ```
 
@@ -41,8 +41,8 @@ Both `pe-em` and `enclave-messenger` do the same thing:
 | `pe-em migrate` | copy data from an older install (see below) |
 | `pe-em reset` | delete this app's data on this computer (asks first) |
 
-Upgrade with `pipx upgrade project-enclave-messenger`. Needs Python 3.10+.
-Optional Bluetooth support: `pipx install "project-enclave-messenger[bluetooth]"`
+Upgrade with `pipx upgrade enclave-messenger`. Needs Python 3.10+.
+Optional Bluetooth support: `pipx install "enclave-messenger[bluetooth]"`
 (Linux; needs `libbluetooth-dev`).
 
 **Where your data lives** (`pe-em paths` prints the exact folders):
@@ -60,7 +60,7 @@ Set `ENCLAVE_HOME=/some/folder` to keep everything under one folder instead.
 changed or deleted. Run `pe-em migrate --dry-run` to preview, and `pe-em migrate --cleanup-legacy`
 when you are happy to remove the old copy. Your passphrases and identities keep working.
 
-**Uninstalling:** `pipx uninstall project-enclave-messenger` removes the program but **keeps your
+**Uninstalling:** `pipx uninstall enclave-messenger` removes the program but **keeps your
 data** (identities, chats). To delete that too, run `pe-em reset` *before* uninstalling.
 
 ### For linux or macOS,
