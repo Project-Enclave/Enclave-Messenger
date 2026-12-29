@@ -87,12 +87,20 @@ jobs:
           path: dist
       - name: Install with pipx
         shell: bash
+        # pipx >= 1.22 refuses the runner's shared /opt/pipx, so keep it per-job.
+        env:
+          PIPX_HOME: ${{ runner.temp }}/pipx
+          PIPX_BIN_DIR: ${{ runner.temp }}/pipx-bin
         run: |
           python -m pip install pipx
           python -m pipx install dist/*.whl
-          python -m pipx ensurepath
+          echo "$PIPX_BIN_DIR" >> "$GITHUB_PATH"
       - name: Smoke-test both commands
         shell: bash
+        # pipx >= 1.22 refuses the runner's shared /opt/pipx, so keep it per-job.
+        env:
+          PIPX_HOME: ${{ runner.temp }}/pipx
+          PIPX_BIN_DIR: ${{ runner.temp }}/pipx-bin
         run: |
           export PATH="$HOME/.local/bin:$PATH"
           python scripts/smoke_install.py pe-em pipx

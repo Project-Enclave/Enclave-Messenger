@@ -48,16 +48,26 @@ def main():
     from test_security_fixes import make_node
     tmp = tempfile.mkdtemp(prefix="enclave_ux_")
     try:
-        alice, ap, ac = make_node(tmp, "alice", 53101)
-        bob,   bp, bc = make_node(tmp, "bob",   53102)
+        # Ask the OS for free ports: fixed ones sit in Linux's ephemeral range
+        # (32768-60999), so an outgoing connection on the runner can grab them.
+        import socket
+        def free_port():
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                return s.getsockname()[1]
+        a_port, b_port = free_port(), free_port()
+        while b_port == a_port:
+            b_port = free_port()
+        alice, ap, ac = make_node(tmp, "alice", a_port)
+        bob,   bp, bc = make_node(tmp, "bob",   b_port)
         alice.start()          # bob deliberately NOT started yet
         time.sleep(0.3)
         bid = bob._identity["user_id"]
         ap.upsert(user_id=bid, username="bob", ed25519_pub=bob._identity["ed25519_pub"],
-                  x25519_pub=bob._identity["x25519_pub"], ip="127.0.0.1", port=53102)
+                  x25519_pub=bob._identity["x25519_pub"], ip="127.0.0.1", port=b_port)
         bp.upsert(user_id=alice._identity["user_id"], username="alice",
                   ed25519_pub=alice._identity["ed25519_pub"],
-                  x25519_pub=alice._identity["x25519_pub"], ip="127.0.0.1", port=53101)
+                  x25519_pub=alice._identity["x25519_pub"], ip="127.0.0.1", port=a_port)
 
         ok = alice.send(bid, "are you there?")
         rec = ac.load_messages(bid)
